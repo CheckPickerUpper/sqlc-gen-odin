@@ -1,0 +1,10 @@
+// read_f64 reads an f64 column stored as a float, or as an integer, which
+// SQLite keeps for a whole number in a column without REAL affinity.
+@(private, require_results)
+read_f64 :: proc(reader: ^Row_Reader, column_number: i32, column_name: string) -> f64 {
+	if received := sqlite3.column_type(reader.statement, column_number); received != .Float && received != .Integer {
+		record_storage_mismatch(reader, column_number, column_name, "f64", received)
+		return 0
+	}
+	return sqlite3.column_double(reader.statement, column_number)
+}

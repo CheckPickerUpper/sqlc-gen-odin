@@ -1,0 +1,29 @@
+{{- define "destroy_result_group" }}
+// {{ .Name }} frees what a query's outcome owns, with the destroyer of
+// that query's outcome type. Give it the allocator the query was given.
+{{- if .TestBuildOnly }}
+// Under `odin test` it also frees the outcomes of the queries only tests build.
+when ODIN_TEST {
+	{{ .Name }} :: proc {
+{{- range .EveryBuild }}
+		{{ . }},
+{{- end }}
+{{- range .TestBuildOnly }}
+		{{ . }},
+{{- end }}
+	}
+}{{ if .EveryBuild }} else {
+	{{ .Name }} :: proc {
+{{- range .EveryBuild }}
+		{{ . }},
+{{- end }}
+	}
+}{{ end }}
+{{- else }}
+{{ .Name }} :: proc {
+{{- range .EveryBuild }}
+	{{ . }},
+{{- end }}
+}
+{{- end }}
+{{ end -}}

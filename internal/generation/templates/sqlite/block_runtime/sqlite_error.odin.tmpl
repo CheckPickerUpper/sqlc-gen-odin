@@ -1,0 +1,32 @@
+// Sqlite_Call_Failure is a SQLite call that failed: SQLite's error, or the
+// copy of its message, when that allocation failed.
+@(private)
+Sqlite_Call_Failure :: union #no_nil {
+	{{ fromRuntime "Sqlite_Error" }},
+	{{ fromRuntime "Allocation_Failure" }},
+}
+
+// sqlite_error is the failure for a result code SQLite returned: the call,
+// the code, the connection's extended result code and a copy of its message,
+// made with the query's allocator.
+@(private, require_results)
+sqlite_error :: proc(database: ^sqlite3.Connection, allocator: mem.Allocator, operation: {{ fromRuntime "Sqlite_Operation" }}, result_code: sqlite3.Result_Code) -> Sqlite_Call_Failure {
+	message, allocator_error := strings.clone_from_cstring(sqlite3.errmsg(database), allocator)
+	if allocator_error != .None {
+		return {{ fromRuntime "Allocation_Failure" }}{allocator_error = allocator_error}
+	}
+	return {{ fromRuntime "Sqlite_Error" }}{operation = operation, result_code = result_code, extended_result_code = sqlite3.extended_errcode(database), message = message}
+}
+
+// query_failure_of_call is a SQLite call's failure as the Query_Failure a
+// Query_Error holds.
+@(private, require_results)
+query_failure_of_call :: proc(failure: Sqlite_Call_Failure) -> {{ fromRuntime "Query_Failure" }} {
+	switch call_failure in failure {
+	case {{ fromRuntime "Sqlite_Error" }}:
+		return call_failure
+	case {{ fromRuntime "Allocation_Failure" }}:
+		return call_failure
+	}
+	unreachable()
+}

@@ -1,0 +1,10 @@
+// read_f32 reads an f32 column from its text, which may be NaN, Infinity or -Infinity.
+@(private, require_results)
+read_f32 :: proc(reader: ^Result_Reader, column_number: i32, column_name: string) -> f32 {
+	text := column_text(reader, column_number)
+	value, parsed := strconv.parse_f32(text)
+	if !parsed {
+		record_unreadable_text(reader, column_name, "f32", text)
+	}
+	return value
+}

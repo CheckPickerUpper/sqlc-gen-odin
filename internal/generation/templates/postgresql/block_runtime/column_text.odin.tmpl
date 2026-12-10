@@ -1,0 +1,6 @@
+// column_text is a column's text in the reader's row, borrowed from the libpq result.
+@(private, require_results)
+column_text :: proc(reader: ^Result_Reader, column_number: i32) -> string {
+	value := pq.get_value(reader.result, reader.row_number, column_number)
+	return string(value[:pq.get_length(reader.result, reader.row_number, column_number)])
+}

@@ -1,0 +1,18 @@
+version: "2"
+plugins:
+  - name: odin
+    process:
+      cmd: sqlc-gen-odin
+sql:
+  - engine: sqlite
+    schema: schema.sql
+    queries: query.sql
+    codegen:
+      - out: generated
+        plugin: odin
+        options:
+          package: sqlite_vector_unused_column
+          binding_import: "bindings:sqlite3"
+          column_types:
+            passage_vec.embedding: "[]u8"
+            passage_vec.model_revision_text: "string"

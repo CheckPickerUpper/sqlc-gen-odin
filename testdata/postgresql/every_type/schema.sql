@@ -1,0 +1,20 @@
+CREATE TABLE samples (
+  small_value smallint NOT NULL,
+  integer_value integer NOT NULL,
+  big_value bigint NOT NULL,
+  real_value real NOT NULL,
+  double_value double precision NOT NULL,
+  flag boolean NOT NULL,
+  label text NOT NULL,
+  short_label varchar(20) NOT NULL,
+  code char(3) NOT NULL,
+  payload bytea NOT NULL,
+  maybe_small smallint,
+  maybe_integer integer,
+  maybe_big bigint,
+  maybe_real real,
+  maybe_double double precision,
+  maybe_flag boolean,
+  maybe_label text,
+  maybe_payload bytea
+);

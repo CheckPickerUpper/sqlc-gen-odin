@@ -1,0 +1,10 @@
+// write_nullable writes a nullable parameter: SQL NULL, which libpq takes as
+// a nil value, when it is absent, otherwise written by write_value.
+@(private, require_results)
+write_nullable :: proc(encoder: ^Parameter_Encoder, value: Maybe($T), write_value: proc(^Parameter_Encoder, T) -> [^]u8) -> [^]u8 {
+	present, has_value := value.?
+	if !has_value {
+		return nil
+	}
+	return write_value(encoder, present)
+}

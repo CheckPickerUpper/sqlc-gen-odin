@@ -1,0 +1,7 @@
+// write_f64 binds an f64 parameter.
+@(private)
+write_f64 :: proc(runner: ^{{ fromRuntime "Statement_Runner" }}, parameter_number: i32, value: f64) {
+	bind_parameter(runner, parameter_number, value, proc(statement: ^sqlite3.Statement, parameter_number: i32, value: f64) -> sqlite3.Result_Code {
+		return sqlite3.bind_double(statement, parameter_number, value)
+	})
+}

@@ -1,0 +1,49 @@
+{{- define "distinct_read" -}}
+// {{ .ReadHelper }} reads a {{ .QualifiedType }} column as {{ .Representation.ReadHelper }} reads its {{ .Representation.OdinType }}.
+@(private, require_results)
+{{ .ReadHelper }} :: proc(reader: ^{{ fromQueryRuntime "Row_Reader" }}, column_number: i32, column_name: string) -> {{ .QualifiedType }} {
+	return {{ .QualifiedType }}({{ fromQueryRuntime .Representation.ReadHelper }}(reader, column_number, column_name))
+}
+{{ end -}}
+
+{{- define "distinct_write" -}}
+// {{ .WriteHelper }} binds a {{ .QualifiedType }} parameter as {{ .Representation.WriteHelper }} binds its {{ .Representation.OdinType }}.
+@(private)
+{{ .WriteHelper }} :: proc(runner: ^{{ fromRuntime "Statement_Runner" }}, parameter_number: i32, value: {{ .QualifiedType }}) {
+	{{ fromQueryRuntime .Representation.WriteHelper }}(runner, parameter_number, {{ .Representation.OdinType }}(value))
+}
+{{ end -}}
+
+{{- define "member_name_read" -}}
+// {{ .ReadHelper }} reads a {{ .QualifiedType }} column, which holds one of the enum's members' names.
+@(private, require_results)
+{{ .ReadHelper }} :: proc(reader: ^{{ fromQueryRuntime "Row_Reader" }}, column_number: i32, column_name: string) -> {{ .QualifiedType }} {
+	name := {{ fromQueryRuntime "borrowed_text" }}(reader, column_number, column_name)
+	member: {{ .QualifiedType }}
+	switch so_far in reader.failure {
+	case {{ fromRuntime "Nothing_Failed" }}:
+	case {{ fromRuntime "Column_Read_Failed" }}:
+		return member
+	}
+	named: bool
+	member, named = reflect.enum_from_name({{ .QualifiedType }}, name)
+	if named {
+		return member
+	}
+	text, allocator_error := strings.clone(name, reader.allocator)
+	if allocator_error != .None {
+		{{ fromQueryRuntime "record_read_failure" }}(reader, column_number, column_name, {{ fromRuntime "Allocation_Failure" }}{allocator_error = allocator_error})
+		return member
+	}
+	{{ fromQueryRuntime "record_read_failure" }}(reader, column_number, column_name, {{ fromRuntime "Column_Text_Unreadable" }}{column_name = column_name, odin_type = "{{ .QualifiedType }}", text = text})
+	return member
+}
+{{ end -}}
+
+{{- define "member_name_write" -}}
+// {{ .WriteHelper }} binds a {{ .QualifiedType }} parameter as the name of its member.
+@(private)
+{{ .WriteHelper }} :: proc(runner: ^{{ fromRuntime "Statement_Runner" }}, parameter_number: i32, value: {{ .QualifiedType }}) {
+	{{ fromQueryRuntime "write_text" }}(runner, parameter_number, reflect.enum_string(value))
+}
+{{ end -}}

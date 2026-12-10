@@ -1,0 +1,16 @@
+// write_nullable binds a nullable parameter: SQL NULL when it is absent, otherwise bound by write_value.
+@(private)
+write_nullable :: proc(runner: ^{{ fromRuntime "Statement_Runner" }}, parameter_number: i32, value: Maybe($T), write_value: proc(^{{ fromRuntime "Statement_Runner" }}, i32, T)) {
+	switch present in value {
+	case T:
+		write_value(runner, parameter_number, present)
+	case nil:
+		bind_parameter(runner, parameter_number, Sql_Null{}, proc(statement: ^sqlite3.Statement, parameter_number: i32, _: Sql_Null) -> sqlite3.Result_Code {
+			return sqlite3.bind_null(statement, parameter_number)
+		})
+	}
+}
+
+// Sql_Null is the value write_nullable binds for an absent parameter.
+@(private)
+Sql_Null :: struct #all_or_none {}

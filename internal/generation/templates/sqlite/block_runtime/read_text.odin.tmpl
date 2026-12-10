@@ -1,0 +1,16 @@
+// read_text reads a text column, copied with the reader's allocator so the
+// value outlives the statement. The outcome's destroy procedure frees it.
+@(private, require_results)
+read_text :: proc(reader: ^Row_Reader, column_number: i32, column_name: string) -> string {
+	borrowed := borrowed_text(reader, column_number, column_name)
+	switch so_far in reader.failure {
+	case {{ fromRuntime "Nothing_Failed" }}:
+	case {{ fromRuntime "Column_Read_Failed" }}:
+		return ""
+	}
+	value, allocator_error := strings.clone(borrowed, reader.allocator)
+	if allocator_error != .None {
+		record_read_failure(reader, column_number, column_name, {{ fromRuntime "Allocation_Failure" }}{allocator_error = allocator_error})
+	}
+	return value
+}

@@ -1,0 +1,22 @@
+{{- define "enum_read" -}}
+// {{ .ReadHelper }} reads a {{ .TypeName }} column by its members' SQL text.
+@(private, require_results)
+{{ .ReadHelper }} :: proc(reader: ^Result_Reader, column_number: i32, column_name: string) -> {{ .TypeName }} {
+	text := column_text(reader, column_number)
+	for member_text, member in {{ .TextTableName }} {
+		if member_text == text {
+			return member
+		}
+	}
+	record_unreadable_text(reader, column_name, "{{ .TypeName }}", text)
+	return {{ .TypeName }}.{{ (index .Members 0).Name }}
+}
+{{ end -}}
+
+{{- define "enum_write" -}}
+// {{ .WriteHelper }} writes a {{ .TypeName }} parameter as its member's SQL text.
+@(private, require_results)
+{{ .WriteHelper }} :: proc(encoder: ^Parameter_Encoder, value: {{ .TypeName }}) -> [^]u8 {
+	return write_parameter_text(encoder, {{ .TextTableName }}[value])
+}
+{{ end -}}

@@ -1,0 +1,11 @@
+// record_failure moves a ready runner to failed with this failure. A runner
+// that has failed already keeps its first failure, because every later one
+// follows from it.
+@(private)
+record_failure :: proc(runner: ^{{ fromRuntime "Statement_Runner" }}, failure: {{ fromRuntime "Query_Failure" }}) {
+	switch state in runner.state {
+	case {{ fromRuntime "Statement_Ready" }}:
+		runner^ = {{ fromRuntime "Statement_Runner" }}{database = runner.database, allocator = runner.allocator, state = {{ fromRuntime "Statement_Failed" }}{prepared = state.prepared, failure = failure}}
+	case {{ fromRuntime "Statement_Failed" }}, {{ fromRuntime "Statement_Not_Prepared" }}:
+	}
+}

@@ -1,0 +1,1 @@
+query "GetEvent": column "happened_at": SQL type "datetime" has no Odin type for engine sqlite; add a row to internal/typemapping/sql_types.tsv

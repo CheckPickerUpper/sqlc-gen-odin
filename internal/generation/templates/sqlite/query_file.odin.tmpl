@@ -1,0 +1,331 @@
+{{- define "query_declarations" }}
+// {{ .SQLConstantName }} is the SQL text of {{ .SQLName }}.
+{{ .SQLConstantName }} :: {{ .SQLLiteral }}
+{{- if .Params }}
+
+// {{ .ParamsName }} is the parameters of {{ .SQLName }}.
+{{ .ParamsName }} :: struct #all_or_none {
+{{- range .Params }}
+	{{ .Name }}: {{ .OdinType }},
+{{- end }}
+}
+{{- end }}
+{{- if and .Columns (or (eq .Command "one") (eq .Command "many")) }}
+
+// {{ .RowName }} is one row of {{ .SQLName }}.
+{{ .RowName }} :: struct #all_or_none {
+{{- range .Columns }}
+	{{ .Name }}: {{ .OdinType }},
+{{- end }}
+}
+{{- end }}
+{{- if and .Columns (eq .Command "many") }}
+
+// {{ .RowsName }} is every row of {{ .SQLName }}, in the order they were read.
+{{ .RowsName }} :: struct #all_or_none {
+	rows: []{{ .RowName }},
+}
+{{- if not countsRows }}
+
+// {{ .ReadSoFarName }} is what {{ .SQLName }} read before it failed: the rows
+// it finished, in the order they were read, and the row it was reading, when
+// it failed inside one.
+{{ .ReadSoFarName }} :: struct #all_or_none {
+	rows: []{{ .RowName }},
+	unfinished_row: Maybe({{ .RowName }}),
+}
+{{- end }}
+{{- end }}
+{{ end -}}
+
+{{- define "procedure_comment" }}
+// {{ .ProcedureName }} runs {{ .SQLName }}.
+{{- range .Comments }}
+//{{ . }}
+{{- end }}
+{{- end -}}
+
+{{- define "procedure_signature" -}}
+@(require_results)
+{{ .ProcedureName }} :: proc(database: ^sqlite3.Connection, {{ if .Params }}params: {{ .ParamsName }}, {{ end }}allocator := context.allocator) -> {{ .ResultName }} {
+{{- end -}}
+
+{{- define "prepare" }}
+	runner := {{ fromRuntime "prepare_statement" }}(database, {{ .SQLConstantName }}, {{ if or (eq .Command "one") (eq .Command "many") }}.Rows{{ else }}.Command{{ end }}, {{ len .Columns }}, allocator)
+	defer {{ fromRuntime "release_statement" }}(&runner)
+{{- range .Params }}
+{{- if .IsNullable }}
+	{{ fromQueryRuntime "write_nullable" }}(&runner, {{ .Position }}, params.{{ .Name }}, {{ fromQueryRuntime .Helper }})
+{{- else }}
+	{{ fromQueryRuntime .Helper }}(&runner, {{ .Position }}, params.{{ .Name }})
+{{- end }}
+{{- end }}
+{{- end -}}
+
+{{- /* outcome_procedure opens the query's outcome procedure: it returns the
+runner's failure, and opens the arm of a ready runner, which the query's
+template fills and end_ready closes. */ -}}
+{{- define "outcome_procedure" }}
+
+// {{ .OutcomeName }} is the outcome of {{ .SQLName }} from its runner once
+// the runner is bound and stepped: the runner's failure, or what its ready
+// statement gives.
+@(private, require_results)
+{{ .OutcomeName }} :: proc(runner: ^{{ fromRuntime "Statement_Runner" }}) -> {{ .ResultName }} {
+	switch state in runner.state {
+	case {{ fromRuntime "Statement_Failed" }}:
+		return {{ fromRuntime "Query_Error" }}{query_name = {{ printf "%q" .SQLName }}, failure = state.failure}
+	case {{ fromRuntime "Statement_Not_Prepared" }}:
+		return {{ fromRuntime "Query_Error" }}{query_name = {{ printf "%q" .SQLName }}, failure = state.failure}
+	case {{ fromRuntime "Statement_Ready" }}:
+{{- end -}}
+
+{{- define "end_ready" }}
+	}
+	unreachable()
+{{- end -}}
+
+{{- define "row_fields" }}
+{{- range .Columns }}
+{{- if .IsNullable }}
+			{{ .Name }} = {{ fromQueryRuntime "read_nullable" }}(&reader, {{ .Position }}, {{ printf "%q" .SQLName }}, {{ fromQueryRuntime .Helper }}),
+{{- else }}
+			{{ .Name }} = {{ fromQueryRuntime "read_column" }}(&reader, {{ .Position }}, {{ printf "%q" .SQLName }}, {{ fromQueryRuntime .Helper }}),
+{{- end }}
+{{- end }}
+{{- end -}}
+
+{{- define "loop_row_fields" }}
+{{- range .Columns }}
+{{- if .IsNullable }}
+					{{ .Name }} = {{ fromQueryRuntime "read_nullable" }}(&reader, {{ .Position }}, {{ printf "%q" .SQLName }}, {{ fromQueryRuntime .Helper }}),
+{{- else }}
+					{{ .Name }} = {{ fromQueryRuntime "read_column" }}(&reader, {{ .Position }}, {{ printf "%q" .SQLName }}, {{ fromQueryRuntime .Helper }}),
+{{- end }}
+{{- end }}
+{{- end -}}
+
+{{- define "command_one" }}
+{{- if countsRows }}
+{{- template "command_one_counting_rows" . }}
+{{- else }}
+{{- template "command_one_returning_rows" . }}
+{{- end }}
+{{- end -}}
+
+{{- define "command_one_counting_rows" }}
+// {{ .ResultName }} is the outcome of {{ .SQLName }}: its row, or why it
+// failed. A failure after it began reading frees what it read and is
+// Read_Stopped.
+{{ .ResultName }} :: union #no_nil {
+	{{ .RowName }},
+	{{ fromRuntime "Query_Error" }},
+}
+{{ template "procedure_comment" . }}
+{{ template "procedure_signature" . }}
+{{- template "prepare" . }}
+	{{ fromQueryRuntime "expect_row" }}(&runner)
+	return {{ .OutcomeName }}(&runner)
+}
+{{- template "outcome_procedure" . }}
+		reader := {{ fromQueryRuntime "read_row" }}(runner, state)
+		row := {{ .RowName }}{
+{{- template "row_fields" . }}
+		}
+		switch so_far in reader.failure {
+		case {{ fromRuntime "Nothing_Failed" }}:
+		case {{ fromRuntime "Column_Read_Failed" }}:
+			{{ .DestroyName }}(row, runner.allocator)
+			return {{ fromRuntime "Query_Error" }}{query_name = {{ printf "%q" .SQLName }}, failure = {{ fromRuntime "Read_Stopped" }}{stopped_by = so_far.failure, rows_completed = 0, failed_column = so_far.failed_column}}
+		}
+		return row
+{{- template "end_ready" . }}
+}
+{{ template "destroy_result" . }}
+{{ end -}}
+
+{{- define "command_one_returning_rows" }}
+// {{ .ResultName }} is the outcome of {{ .SQLName }}: its row; the part of
+// its row it read before a column failed, with why; or why it failed before
+// reading.
+{{ .ResultName }} :: union #no_nil {
+	{{ .RowName }},
+	{{ fromRuntime "Reading_Interrupted" }}({{ .RowName }}),
+	{{ fromRuntime "Query_Error" }},
+}
+{{ template "procedure_comment" . }}
+{{ template "procedure_signature" . }}
+{{- template "prepare" . }}
+	{{ fromQueryRuntime "expect_row" }}(&runner)
+	return {{ .OutcomeName }}(&runner)
+}
+{{- template "outcome_procedure" . }}
+		reader := {{ fromQueryRuntime "read_row" }}(runner, state)
+		row := {{ .RowName }}{
+{{- template "row_fields" . }}
+		}
+		switch so_far in reader.failure {
+		case {{ fromRuntime "Nothing_Failed" }}:
+		case {{ fromRuntime "Column_Read_Failed" }}:
+			return {{ fromRuntime "Reading_Interrupted" }}({{ .RowName }}){read_so_far = row, query_error = {{ fromRuntime "Query_Error" }}{query_name = {{ printf "%q" .SQLName }}, failure = {{ fromQueryRuntime "query_failure_of_read" }}(so_far.failure)}, failed_column = so_far.failed_column}
+		}
+		return row
+{{- template "end_ready" . }}
+}
+{{ template "destroy_result" . }}
+{{ end -}}
+
+{{- define "command_many" }}
+{{- if countsRows }}
+{{- template "command_many_counting_rows" . }}
+{{- else }}
+{{- template "command_many_returning_rows" . }}
+{{- end }}
+{{- end -}}
+
+{{- define "command_many_counting_rows" }}
+// {{ .ResultName }} is the outcome of {{ .SQLName }}: its rows, or why it
+// failed. A failure after it began reading frees what it read and is
+// Read_Stopped, counting the rows it finished.
+{{ .ResultName }} :: union #no_nil {
+	{{ .RowsName }},
+	{{ fromRuntime "Query_Error" }},
+}
+{{ template "procedure_comment" . }}
+{{ template "procedure_signature" . }}
+{{- template "prepare" . }}
+	return {{ .OutcomeName }}(&runner)
+}
+{{- template "outcome_procedure" . }}
+		rows, allocator_error := make([dynamic]{{ .RowName }}, runner.allocator)
+		if allocator_error != .None {
+			return {{ fromRuntime "Query_Error" }}{query_name = {{ printf "%q" .SQLName }}, failure = {{ fromRuntime "Allocation_Failure" }}{allocator_error = allocator_error}}
+		}
+		for {
+			switch stepped in {{ fromQueryRuntime "step_statement" }}(runner, state) {
+			case {{ fromQueryRuntime "Rows_Done" }}:
+				return {{ .RowsName }}{rows = rows[:]}
+			case {{ fromQueryRuntime "Sqlite_Call_Failure" }}:
+				if len(rows) == 0 {
+					delete(rows)
+					return {{ fromRuntime "Query_Error" }}{query_name = {{ printf "%q" .SQLName }}, failure = {{ fromQueryRuntime "query_failure_of_call" }}(stepped)}
+				}
+				rows_completed := {{ fromRuntime "Rows_Completed" }}(len(rows))
+				{{ .DestroyName }}({{ .RowsName }}{rows = rows[:]}, runner.allocator)
+				return {{ fromRuntime "Query_Error" }}{query_name = {{ printf "%q" .SQLName }}, failure = {{ fromRuntime "Read_Stopped" }}{stopped_by = {{ fromQueryRuntime "read_failure_of_call" }}(stepped), rows_completed = rows_completed, failed_column = {{ fromRuntime "No_Column_Failed" }}{}}}
+			case {{ fromQueryRuntime "Row_Ready" }}:
+				reader := {{ fromQueryRuntime "read_row" }}(runner, state)
+				row := {{ .RowName }}{
+{{- template "loop_row_fields" . }}
+				}
+				switch so_far in reader.failure {
+				case {{ fromRuntime "Nothing_Failed" }}:
+				case {{ fromRuntime "Column_Read_Failed" }}:
+					rows_completed := {{ fromRuntime "Rows_Completed" }}(len(rows))
+{{- if .OwnsMemory }}
+					{{ .DestroyRowName }}(row, runner.allocator)
+{{- end }}
+					{{ .DestroyName }}({{ .RowsName }}{rows = rows[:]}, runner.allocator)
+					return {{ fromRuntime "Query_Error" }}{query_name = {{ printf "%q" .SQLName }}, failure = {{ fromRuntime "Read_Stopped" }}{stopped_by = so_far.failure, rows_completed = rows_completed, failed_column = so_far.failed_column}}
+				}
+				if _, append_error := append(&rows, row); append_error != .None {
+					rows_completed := {{ fromRuntime "Rows_Completed" }}(len(rows))
+{{- if .OwnsMemory }}
+					{{ .DestroyRowName }}(row, runner.allocator)
+{{- end }}
+					{{ .DestroyName }}({{ .RowsName }}{rows = rows[:]}, runner.allocator)
+					return {{ fromRuntime "Query_Error" }}{query_name = {{ printf "%q" .SQLName }}, failure = {{ fromRuntime "Read_Stopped" }}{stopped_by = {{ fromRuntime "Allocation_Failure" }}{allocator_error = append_error}, rows_completed = rows_completed, failed_column = {{ fromRuntime "No_Column_Failed" }}{}}}
+				}
+			}
+		}
+{{- template "end_ready" . }}
+}
+{{ template "destroy_result" . }}
+{{ end -}}
+
+{{- define "command_many_returning_rows" }}
+// {{ .ResultName }} is the outcome of {{ .SQLName }}: its rows; what it read
+// before a later step, column or allocation failed, with why; or why it failed
+// before reading.
+{{ .ResultName }} :: union #no_nil {
+	{{ .RowsName }},
+	{{ fromRuntime "Reading_Interrupted" }}({{ .ReadSoFarName }}),
+	{{ fromRuntime "Query_Error" }},
+}
+{{ template "procedure_comment" . }}
+{{ template "procedure_signature" . }}
+{{- template "prepare" . }}
+	return {{ .OutcomeName }}(&runner)
+}
+{{- template "outcome_procedure" . }}
+		rows, allocator_error := make([dynamic]{{ .RowName }}, runner.allocator)
+		if allocator_error != .None {
+			return {{ fromRuntime "Query_Error" }}{query_name = {{ printf "%q" .SQLName }}, failure = {{ fromRuntime "Allocation_Failure" }}{allocator_error = allocator_error}}
+		}
+		for {
+			switch stepped in {{ fromQueryRuntime "step_statement" }}(runner, state) {
+			case {{ fromQueryRuntime "Rows_Done" }}:
+				return {{ .RowsName }}{rows = rows[:]}
+			case {{ fromQueryRuntime "Sqlite_Call_Failure" }}:
+				if len(rows) == 0 {
+					delete(rows)
+					return {{ fromRuntime "Query_Error" }}{query_name = {{ printf "%q" .SQLName }}, failure = {{ fromQueryRuntime "query_failure_of_call" }}(stepped)}
+				}
+				return {{ fromRuntime "Reading_Interrupted" }}({{ .ReadSoFarName }}){read_so_far = {{ .ReadSoFarName }}{rows = rows[:], unfinished_row = nil}, query_error = {{ fromRuntime "Query_Error" }}{query_name = {{ printf "%q" .SQLName }}, failure = {{ fromQueryRuntime "query_failure_of_call" }}(stepped)}, failed_column = {{ fromRuntime "No_Column_Failed" }}{}}
+			case {{ fromQueryRuntime "Row_Ready" }}:
+				reader := {{ fromQueryRuntime "read_row" }}(runner, state)
+				row := {{ .RowName }}{
+{{- template "loop_row_fields" . }}
+				}
+				switch so_far in reader.failure {
+				case {{ fromRuntime "Nothing_Failed" }}:
+				case {{ fromRuntime "Column_Read_Failed" }}:
+					return {{ fromRuntime "Reading_Interrupted" }}({{ .ReadSoFarName }}){read_so_far = {{ .ReadSoFarName }}{rows = rows[:], unfinished_row = row}, query_error = {{ fromRuntime "Query_Error" }}{query_name = {{ printf "%q" .SQLName }}, failure = {{ fromQueryRuntime "query_failure_of_read" }}(so_far.failure)}, failed_column = so_far.failed_column}
+				}
+				if _, append_error := append(&rows, row); append_error != .None {
+					return {{ fromRuntime "Reading_Interrupted" }}({{ .ReadSoFarName }}){read_so_far = {{ .ReadSoFarName }}{rows = rows[:], unfinished_row = row}, query_error = {{ fromRuntime "Query_Error" }}{query_name = {{ printf "%q" .SQLName }}, failure = {{ fromRuntime "Allocation_Failure" }}{allocator_error = append_error}}, failed_column = {{ fromRuntime "No_Column_Failed" }}{}}
+				}
+			}
+		}
+{{- template "end_ready" . }}
+}
+{{ template "destroy_result" . }}
+{{ end -}}
+
+{{- define "command_exec" }}
+// {{ .ResultName }} is the outcome of {{ .SQLName }}: Executed, or why it failed.
+{{ .ResultName }} :: union #no_nil {
+	{{ fromRuntime "Executed" }},
+	{{ fromRuntime "Query_Error" }},
+}
+{{ template "procedure_comment" . }}
+{{ template "procedure_signature" . }}
+{{- template "prepare" . }}
+	{{ fromQueryRuntime "execute_statement" }}(&runner)
+	return {{ .OutcomeName }}(&runner)
+}
+{{- template "outcome_procedure" . }}
+		return {{ fromRuntime "Executed" }}{}
+{{- template "end_ready" . }}
+}
+{{ template "destroy_result" . }}
+{{ end -}}
+
+{{- define "command_execrows" }}
+// {{ .ResultName }} is the outcome of {{ .SQLName }}: the rows it changed, or why it failed.
+{{ .ResultName }} :: union #no_nil {
+	{{ fromRuntime "Rows_Affected" }},
+	{{ fromRuntime "Query_Error" }},
+}
+{{ template "procedure_comment" . }}
+{{ template "procedure_signature" . }}
+{{- template "prepare" . }}
+	{{ fromQueryRuntime "execute_statement" }}(&runner)
+	return {{ .OutcomeName }}(&runner)
+}
+{{- template "outcome_procedure" . }}
+		return {{ fromRuntime "Rows_Affected" }}{count = sqlite3.changes64(runner.database)}
+{{- template "end_ready" . }}
+}
+{{ template "destroy_result" . }}
+{{ end -}}

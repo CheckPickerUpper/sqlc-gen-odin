@@ -1,0 +1,31 @@
+// destroy_query_error frees the copy of SQLite's own words a failure carries.
+//
+// Only two failures hold memory: the message SQLite gave for a result code,
+// and the text a column held that its Odin type could not read. The rest name
+// a column, a type or an allocator error, all of which are values or string
+// literals the generated code owns.
+{{- if countsRows }}
+// A Read_Stopped holds one of the two when it is what stopped the read, and
+// is freed as that failure, so this one switch says what each failure owns.
+{{- end }}
+//
+// It is public because Query_Error is: a caller that keeps a failure in an
+// outcome of its own, rather than handing the query outcome to
+// destroy_result, frees it with this procedure.
+destroy_query_error :: proc(failed: Query_Error, allocator := context.allocator) {
+	switch failure in failed.failure {
+	case Sqlite_Error:
+		delete(failure.message, allocator)
+	case Column_Text_Unreadable:
+		delete(failure.text, allocator)
+{{- if countsRows }}
+	case Read_Stopped:
+		destroy_query_error(Query_Error{query_name = failed.query_name, failure = query_failure_of_read(failure.stopped_by)}, allocator)
+{{- end }}
+	case Column_Count_Mismatch,
+	     Row_Not_Found,
+	     Column_Storage_Mismatch,
+	     Column_Integer_Unreadable,
+	     Allocation_Failure:
+	}
+}

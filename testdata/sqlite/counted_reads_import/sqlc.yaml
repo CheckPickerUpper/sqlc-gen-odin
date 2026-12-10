@@ -1,0 +1,18 @@
+version: "2"
+plugins:
+  - name: odin
+    process:
+      cmd: sqlc-gen-odin
+sql:
+  - engine: sqlite
+    schema: schema.sql
+    queries: query.sql
+    codegen:
+      - out: generated
+        plugin: odin
+        options:
+          package: sqlite_counted_reads_import
+          binding_import: "bindings:sqlite3"
+          runtime_import: "cases:sqlite/counted_reads/generated"
+          runtime_uses_error_codes: true
+          interrupted_reads: count_rows

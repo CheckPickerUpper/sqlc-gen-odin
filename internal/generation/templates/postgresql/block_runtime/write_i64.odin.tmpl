@@ -1,0 +1,6 @@
+// write_i64 writes an i64 parameter as decimal text.
+@(private, require_results)
+write_i64 :: proc(encoder: ^Parameter_Encoder, value: i64) -> [^]u8 {
+	buffer := [32]u8{}
+	return write_parameter_text(encoder, strconv.write_int(buffer[:], value, 10))
+}

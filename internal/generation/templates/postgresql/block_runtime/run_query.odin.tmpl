@@ -1,0 +1,34 @@
+// run_query sends a query with its parameters as text, unless writing a
+// parameter failed, and reads whether its result is the one expected.
+@(private, require_results)
+run_query :: proc(connection: pq.Conn, sql: cstring, values: [][^]u8, encoder_failure: Failure_So_Far, expected: Expected_Result, column_count: i32, allocator: mem.Allocator) -> Result_Reader {
+	switch so_far in encoder_failure {
+	case Nothing_Failed:
+	case Query_Failure:
+		return Result_Reader{result = pq.Result(nil), row_number = 0, allocator = allocator, failure = so_far}
+	}
+	result := pq.exec_params(connection, sql, i32(len(values)), nil, raw_data(values), nil, nil, .Text)
+	return Result_Reader{result = result, row_number = 0, allocator = allocator, failure = result_failure(connection, result, expected, column_count, allocator)}
+}
+
+// result_failure names why a result is not the success the query expects,
+// or is absent when it is.
+@(private, require_results)
+result_failure :: proc(connection: pq.Conn, result: pq.Result, expected: Expected_Result, column_count: i32, allocator: mem.Allocator) -> Failure_So_Far {
+	status := pq.result_status(result)
+	switch {
+	case status == .Fatal_Error:
+		return read_fatal_error(connection, result, allocator)
+	case expected == .Rows && status == .Tuples_OK:
+		received := pq.n_fields(result)
+		if received != column_count {
+			mismatch: Query_Failure = Column_Count_Mismatch{expected = column_count, received = received}
+			return mismatch
+		}
+		return Nothing_Failed{}
+	case expected == .Command && (status == .Command_OK || status == .Tuples_OK):
+		return Nothing_Failed{}
+	}
+	unexpected: Query_Failure = Unexpected_Result_Status{expected = expected, received = status}
+	return unexpected
+}

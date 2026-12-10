@@ -1,0 +1,13 @@
+// read_bool reads a boolean column from libpq's text, t or f.
+@(private, require_results)
+read_bool :: proc(reader: ^Result_Reader, column_number: i32, column_name: string) -> bool {
+	text := column_text(reader, column_number)
+	switch text {
+	case "t":
+		return true
+	case "f":
+		return false
+	}
+	record_unreadable_text(reader, column_name, "bool", text)
+	return false
+}

@@ -1,0 +1,1 @@
+column_types entry "passage_vec.embedding": Odin type "[]f32" has no read and write helpers for engine sqlite in internal/typemapping/sql_types.tsv

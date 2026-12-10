@@ -1,0 +1,11 @@
+// read_i32 reads an i32 column from its decimal text.
+@(private, require_results)
+read_i32 :: proc(reader: ^Result_Reader, column_number: i32, column_name: string) -> i32 {
+	text := column_text(reader, column_number)
+	value, parsed := strconv.parse_i64_of_base(text, 10)
+	if !parsed || value < i64(min(i32)) || value > i64(max(i32)) {
+		record_unreadable_text(reader, column_name, "i32", text)
+		return 0
+	}
+	return i32(value)
+}

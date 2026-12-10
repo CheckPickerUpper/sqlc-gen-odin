@@ -1,0 +1,5 @@
+// record_storage_mismatch records a column stored in a class its Odin type cannot read.
+@(private)
+record_storage_mismatch :: proc(reader: ^Row_Reader, column_number: i32, column_name: string, odin_type: string, received: sqlite3.Storage_Class) {
+	record_read_failure(reader, column_number, column_name, {{ fromRuntime "Column_Storage_Mismatch" }}{column_name = column_name, odin_type = odin_type, received = received})
+}

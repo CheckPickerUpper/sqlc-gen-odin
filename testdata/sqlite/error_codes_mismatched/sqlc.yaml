@@ -1,0 +1,34 @@
+version: "2"
+plugins:
+  - name: odin
+    process:
+      cmd: sqlc-gen-odin
+sql:
+  - engine: sqlite
+    schema: schema.sql
+    queries: query.sql
+    codegen:
+      - out: generated
+        plugin: odin
+        options:
+          package: sqlite_error_codes_mismatched
+          binding_import: "bindings:sqlite3"
+          error_codes:
+            Query_Error: "LB-1001"
+            Sqlite_Error: "LB-1002"
+            Column_Count_Mismatch: "LB-1003"
+            No_Such_Failure: "LB-1004"
+            Column_Storage_Mismatch: "LB-1005"
+            Column_Text_Unreadable: "LB-1006"
+            Column_Integer_Unreadable: "LB-1007"
+          error_messages:
+            Query_Error: "The library could not answer a query."
+            Sqlite_Error: "The library's database refused the query."
+            Column_Count_Mismatch: "The query returned a different number of columns."
+            Row_Not_Found: "The library holds no such entry."
+            Column_Storage_Mismatch: "A value in the library is stored in a form the query cannot read."
+            Column_Text_Unreadable: "A text in the library is not one the query can read."
+            Column_Integer_Unreadable: "A number in the library is not one the query can read."
+            Allocation_Failure: "There was not enough memory to read the library."
+            Reading_Interrupted: "The library stopped answering part way through a query."
+            Column_Read_Failed: "A value in the library could not be read."

@@ -1,0 +1,1 @@
+query "ReadPassageVector": column "embedding": a [4]f32 vector is only written and matched; the generated code does not read one back, so select another column

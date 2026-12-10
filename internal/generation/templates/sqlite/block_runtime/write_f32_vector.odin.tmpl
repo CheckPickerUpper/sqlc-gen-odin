@@ -1,0 +1,12 @@
+// write_f32_vector binds a vector as the blob sqlite-vec reads: its values in
+// order, each as four little-endian bytes, whatever the byte order of the
+// machine. The length is the array's, so a vector of another length is a
+// different type and cannot reach this parameter. SQLite copies the blob.
+@(private)
+write_f32_vector :: proc(runner: ^{{ fromRuntime "Statement_Runner" }}, parameter_number: i32, value: [$N]f32) {
+	little_endian := [N]f32le{}
+	for number, position in value {
+		little_endian[position] = f32le(number)
+	}
+	write_bytes(runner, parameter_number, mem.slice_to_bytes(little_endian[:]))
+}

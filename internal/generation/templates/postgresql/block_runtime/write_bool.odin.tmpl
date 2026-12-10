@@ -1,0 +1,8 @@
+// write_bool writes a boolean parameter as t or f.
+@(private, require_results)
+write_bool :: proc(encoder: ^Parameter_Encoder, value: bool) -> [^]u8 {
+	if value {
+		return write_parameter_text(encoder, "t")
+	}
+	return write_parameter_text(encoder, "f")
+}

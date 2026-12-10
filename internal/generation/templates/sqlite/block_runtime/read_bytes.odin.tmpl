@@ -1,0 +1,14 @@
+// read_bytes reads a blob column, copied with the reader's allocator.
+@(private, require_results)
+read_bytes :: proc(reader: ^Row_Reader, column_number: i32, column_name: string) -> []u8 {
+	if received := sqlite3.column_type(reader.statement, column_number); received != .Blob {
+		record_storage_mismatch(reader, column_number, column_name, "[]u8", received)
+		return []u8{}
+	}
+	blob := ([^]u8)(sqlite3.column_blob(reader.statement, column_number))
+	value, allocator_error := slice.clone(blob[:sqlite3.column_bytes(reader.statement, column_number)], reader.allocator)
+	if allocator_error != .None {
+		record_read_failure(reader, column_number, column_name, {{ fromRuntime "Allocation_Failure" }}{allocator_error = allocator_error})
+	}
+	return value
+}

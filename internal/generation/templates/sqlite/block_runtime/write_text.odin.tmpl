@@ -1,0 +1,15 @@
+// write_text binds a text parameter; SQLite copies it. An empty text binds
+// a static empty string, because SQLite binds NULL for a nil pointer.
+@(private)
+write_text :: proc(runner: ^{{ fromRuntime "Statement_Runner" }}, parameter_number: i32, value: string) {
+	bind_parameter(runner, parameter_number, value, proc(statement: ^sqlite3.Statement, parameter_number: i32, value: string) -> sqlite3.Result_Code {
+		if value == "" {
+			return sqlite3.bind_text(statement, parameter_number, "", 0, sqlite3.Destructor{behaviour = .Static})
+		}
+		return sqlite3.bind_text64(statement, parameter_number, cstring(raw_data(value)), i64(len(value)), sqlite3.Destructor{behaviour = .Transient}, SQLITE_UTF8)
+	})
+}
+
+// SQLITE_UTF8 is the text encoding code sqlite3_bind_text64 takes for UTF-8.
+@(private)
+SQLITE_UTF8 :: 1

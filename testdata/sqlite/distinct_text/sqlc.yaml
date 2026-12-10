@@ -1,0 +1,25 @@
+version: "2"
+plugins:
+  - name: odin
+    process:
+      cmd: sqlc-gen-odin
+sql:
+  - engine: sqlite
+    schema: schema.sql
+    queries: query.sql
+    codegen:
+      - out: generated
+        plugin: odin
+        options:
+          package: sqlite_distinct_text
+          binding_import: "bindings:sqlite3"
+          query_name_type:
+            type: kinds.Query_Name
+            import: "../kinds"
+          column_types:
+            documents.digest:
+              type: kinds.Digest
+              import: "../kinds"
+            documents.previous_digest:
+              type: kinds.Digest
+              import: "../kinds"

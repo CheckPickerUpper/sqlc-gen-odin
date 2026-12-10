@@ -1,0 +1,10 @@
+// record_unreadable_text records a column whose text does not read as its Odin type.
+@(private)
+record_unreadable_text :: proc(reader: ^Result_Reader, column_name: string, odin_type: string, text: string) {
+	copied_text, allocator_error := strings.clone(text, reader.allocator)
+	if allocator_error != .None {
+		record_failure(reader, Allocation_Failure{allocator_error = allocator_error})
+		return
+	}
+	record_failure(reader, Column_Text_Unreadable{column_name = column_name, odin_type = odin_type, text = copied_text})
+}

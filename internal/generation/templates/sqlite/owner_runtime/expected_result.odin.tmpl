@@ -1,0 +1,7 @@
+// Expected_Result is the kind of result a query waits for.
+Expected_Result :: enum {
+	// Rows is a query that returns rows: :one and :many.
+	Rows,
+	// Command is a query run for its effect: :exec and :execrows.
+	Command,
+}

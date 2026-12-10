@@ -1,0 +1,21 @@
+// read_nullable reads a nullable column: absent when it is SQL NULL, otherwise
+// read by read_value. Like read_column, it leaves the column absent when it or
+// an earlier column of the row failed, and then reads and copies nothing more.
+@(private, require_results)
+read_nullable :: proc(reader: ^Row_Reader, column_number: i32, column_name: string, read_value: proc(^Row_Reader, i32, string) -> $T) -> Maybe(T) {
+	switch _ in reader.failure {
+	case {{ fromRuntime "Nothing_Failed" }}:
+	case {{ fromRuntime "Column_Read_Failed" }}:
+		return Maybe(T){}
+	}
+	if sqlite3.column_type(reader.statement, column_number) == .Null {
+		return Maybe(T){}
+	}
+	value := read_value(reader, column_number, column_name)
+	switch _ in reader.failure {
+	case {{ fromRuntime "Nothing_Failed" }}:
+	case {{ fromRuntime "Column_Read_Failed" }}:
+		return Maybe(T){}
+	}
+	return value
+}

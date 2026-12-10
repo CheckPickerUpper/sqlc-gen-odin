@@ -1,0 +1,33 @@
+// destroy_query_error frees the copies of the server's and libpq's own words a
+// failure carries.
+//
+// Four failures hold memory: the server's error fields, libpq's message for
+// the connection, the text a column held that its Odin type could not read,
+// and a command tag that carried no row count. The rest name a column, a type,
+// a status, a count or an allocator error, all of which are values or string
+// literals the generated code owns.
+//
+// It is public because Query_Error is: a caller that keeps a failure in an
+// outcome of its own, rather than handing the query outcome to
+// destroy_result, frees it with this procedure.
+destroy_query_error :: proc(failed: Query_Error, allocator := context.allocator) {
+	switch failure in failed.failure {
+	case Server_Error:
+		delete(failure.severity, allocator)
+		delete(failure.sql_state, allocator)
+		delete(failure.message, allocator)
+		if detail, present := failure.detail.?; present {
+			delete(detail, allocator)
+		}
+		if hint, present := failure.hint.?; present {
+			delete(hint, allocator)
+		}
+	case Client_Error:
+		delete(failure.message, allocator)
+	case Column_Text_Unreadable:
+		delete(failure.text, allocator)
+	case Affected_Row_Count_Unreadable:
+		delete(failure.text, allocator)
+	case Unexpected_Result_Status, Column_Count_Mismatch, Row_Not_Found, Allocation_Failure:
+	}
+}

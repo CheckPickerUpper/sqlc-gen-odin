@@ -1,0 +1,20 @@
+// read_affected_row_count reads how many rows a command changed from its command tag.
+@(private, require_results)
+read_affected_row_count :: proc(reader: ^Result_Reader) -> i64 {
+	switch so_far in reader.failure {
+	case Nothing_Failed:
+	case Query_Failure:
+		return 0
+	}
+	text := string(pq.cmd_tuples(reader.result))
+	count, parsed := strconv.parse_i64_of_base(text, 10)
+	if !parsed {
+		copied_text, allocator_error := strings.clone(text, reader.allocator)
+		if allocator_error != .None {
+			record_failure(reader, Allocation_Failure{allocator_error = allocator_error})
+			return 0
+		}
+		record_failure(reader, Affected_Row_Count_Unreadable{text = copied_text})
+	}
+	return count
+}

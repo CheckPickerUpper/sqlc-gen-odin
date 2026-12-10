@@ -1,0 +1,78 @@
+{{- define "destroy_row" }}
+{{- if and .OwnsMemory (or (eq .Command "one") (eq .Command "many")) }}
+// {{ .DestroyRowName }} frees the texts and blobs one row of {{ .SQLName }}
+// owns: a row the query returned, or the row it was reading when it failed.
+@(private)
+{{ .DestroyRowName }} :: proc(row: {{ .RowName }}, allocator: mem.Allocator) {
+{{- range .Columns }}
+{{- if .OwnsMemory }}
+{{- if .IsNullable }}
+	if {{ .Name }}, present := row.{{ .Name }}.?; present {
+		delete({{ .Owned .Name }}, allocator)
+	}
+{{- else }}
+	delete({{ .Owned (printf "row.%s" .Name) }}, allocator)
+{{- end }}
+{{- end }}
+{{- end }}
+}
+{{ end }}
+{{- end -}}
+
+{{- define "destroy_result" }}
+{{- template "destroy_row" . }}
+// {{ .DestroyName }} frees what {{ .SQLName }}'s outcome owns.
+//
+// A query copies every text and blob value it reads, and a failure carries a
+// copy of what the database said, so an outcome a caller keeps owns memory
+// until this frees it. Give it the allocator the query was given.
+//
+// Callers reach it through the destroy_result group, which picks it by the
+// outcome's type. It is private, so a query whose outcome no caller frees
+// leaves no unused public procedure.
+@(private)
+{{ .DestroyName }} :: proc(result: {{ .ResultName }}, allocator := context.allocator) {
+	switch owned in result {
+{{- if eq .Command "one" }}
+	case {{ .RowName }}:
+{{- if .OwnsMemory }}
+		{{ .DestroyRowName }}(owned, allocator)
+{{- end }}
+{{- if not countsRows }}
+	case {{ fromRuntime "Reading_Interrupted" }}({{ .RowName }}):
+{{- if .OwnsMemory }}
+		{{ .DestroyRowName }}(owned.read_so_far, allocator)
+{{- end }}
+		{{ fromRuntime "destroy_query_error" }}(owned.query_error, allocator)
+{{- end }}
+{{- else if eq .Command "many" }}
+	case {{ .RowsName }}:
+{{- if .OwnsMemory }}
+		for row in owned.rows {
+			{{ .DestroyRowName }}(row, allocator)
+		}
+{{- end }}
+		delete(owned.rows, allocator)
+{{- if not countsRows }}
+	case {{ fromRuntime "Reading_Interrupted" }}({{ .ReadSoFarName }}):
+{{- if .OwnsMemory }}
+		for row in owned.read_so_far.rows {
+			{{ .DestroyRowName }}(row, allocator)
+		}
+		if unfinished_row, reading := owned.read_so_far.unfinished_row.?; reading {
+			{{ .DestroyRowName }}(unfinished_row, allocator)
+		}
+{{- end }}
+		delete(owned.read_so_far.rows, allocator)
+		{{ fromRuntime "destroy_query_error" }}(owned.query_error, allocator)
+{{- end }}
+{{- else if eq .Command "execrows" }}
+	case {{ fromRuntime "Rows_Affected" }}:
+{{- else }}
+	case {{ fromRuntime "Executed" }}:
+{{- end }}
+	case {{ fromRuntime "Query_Error" }}:
+		{{ fromRuntime "destroy_query_error" }}(owned, allocator)
+	}
+}
+{{ end -}}

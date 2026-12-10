@@ -1,0 +1,16 @@
+// execute_statement steps a ready :exec or :execrows statement once, which
+// runs its change; a row it returns, as from RETURNING, is not read. A runner
+// that failed is not stepped.
+@(private)
+execute_statement :: proc(runner: ^{{ fromRuntime "Statement_Runner" }}) {
+	switch state in runner.state {
+	case {{ fromRuntime "Statement_Ready" }}:
+		switch stepped in step_statement(runner, state) {
+		case Row_Ready, Rows_Done:
+			return
+		case Sqlite_Call_Failure:
+			record_failure(runner, query_failure_of_call(stepped))
+		}
+	case {{ fromRuntime "Statement_Failed" }}, {{ fromRuntime "Statement_Not_Prepared" }}:
+	}
+}

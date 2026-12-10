@@ -1,0 +1,29 @@
+# AI agent files
+.claude/
+CLAUDE.md
+CLAUDE.local.md
+AGENTS.md
+.agents/
+.aws/
+.codex/
+_docs/
+.cursor/
+.cursorrules
+.cursorignore
+.windsurf/
+.windsurfrules
+.gemini/
+GEMINI.md
+.aider*
+.continue/
+.copilot/
+.github/copilot-instructions.md
+.clinerules
+.roo/
+.kilocode/
+.mcp.json
+.envrc
+
+# Build output
+/bin/
+*.wasm

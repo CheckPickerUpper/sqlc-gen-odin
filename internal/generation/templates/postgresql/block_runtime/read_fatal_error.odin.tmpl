@@ -1,0 +1,53 @@
+// read_fatal_error copies a failed result's error: a Server_Error when the
+// server sent an SQL state, otherwise a Client_Error with libpq's message.
+@(private, require_results)
+read_fatal_error :: proc(connection: pq.Conn, result: pq.Result, allocator: mem.Allocator) -> Query_Failure {
+	copier := Text_Copier{allocator = allocator, failure = .None}
+	sql_state := string(pq.result_error_field(result, .SQL_State))
+	if sql_state == "" {
+		client_error := Client_Error{message = copy_text(&copier, string(pq.error_message(connection)))}
+		if copier.failure != .None {
+			return Allocation_Failure{allocator_error = copier.failure}
+		}
+		return client_error
+	}
+	server_error := Server_Error{
+		severity = copy_text(&copier, string(pq.result_error_field(result, .Severity_Non_Localized))),
+		sql_state = copy_text(&copier, sql_state),
+		message = copy_text(&copier, string(pq.result_error_field(result, .Message_Primary))),
+		detail = optional_text(copy_text(&copier, string(pq.result_error_field(result, .Message_Detail)))),
+		hint = optional_text(copy_text(&copier, string(pq.result_error_field(result, .Message_Hint)))),
+	}
+	if copier.failure != .None {
+		return Allocation_Failure{allocator_error = copier.failure}
+	}
+	return server_error
+}
+
+// Text_Copier copies texts out of a libpq result with one allocator and
+// keeps the first allocation that failed. `.None` is the allocator's own
+// member for no error, so no second way of saying the same is written here.
+@(private)
+Text_Copier :: struct #all_or_none {
+	allocator: mem.Allocator,
+	failure: mem.Allocator_Error,
+}
+
+// copy_text copies text with the copier's allocator.
+@(private, require_results)
+copy_text :: proc(copier: ^Text_Copier, text: string) -> string {
+	copied_text, allocator_error := strings.clone(text, copier.allocator)
+	if copier.failure == .None && allocator_error != .None {
+		copier.failure = allocator_error
+	}
+	return copied_text
+}
+
+// optional_text reads an error field libpq returned empty as absent.
+@(private, require_results)
+optional_text :: proc(text: string) -> Maybe(string) {
+	if text == "" {
+		return Maybe(string){}
+	}
+	return text
+}

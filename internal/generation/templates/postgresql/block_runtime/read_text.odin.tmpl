@@ -1,0 +1,9 @@
+// read_text reads a text column, copied with the reader's allocator.
+@(private, require_results)
+read_text :: proc(reader: ^Result_Reader, column_number: i32, column_name: string) -> string {
+	value, allocator_error := strings.clone(column_text(reader, column_number), reader.allocator)
+	if allocator_error != .None {
+		record_failure(reader, Allocation_Failure{allocator_error = allocator_error})
+	}
+	return value
+}

@@ -1,0 +1,17 @@
+version: "2"
+plugins:
+  - name: odin
+    process:
+      cmd: sqlc-gen-odin
+sql:
+  - engine: sqlite
+    schema: schema.sql
+    queries:
+      - query.sql
+      - fixtures_test.sql
+    codegen:
+      - out: generated
+        plugin: odin
+        options:
+          package: sqlite_test_only_queries
+          binding_import: "bindings:sqlite3"

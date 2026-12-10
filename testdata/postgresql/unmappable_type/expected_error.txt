@@ -1,0 +1,1 @@
+query "GetEvent": column "happened_at": SQL type "timestamptz" has no Odin type for engine postgresql; add a row to internal/typemapping/sql_types.tsv

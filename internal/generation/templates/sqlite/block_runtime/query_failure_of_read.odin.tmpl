@@ -1,0 +1,18 @@
+// query_failure_of_read is a read's failure as the Query_Failure a
+// Query_Error holds.
+@(private, require_results)
+query_failure_of_read :: proc(failure: {{ fromRuntime "Read_Failure" }}) -> {{ fromRuntime "Query_Failure" }} {
+	switch read_failure in failure {
+	case {{ fromRuntime "Sqlite_Error" }}:
+		return read_failure
+	case {{ fromRuntime "Column_Storage_Mismatch" }}:
+		return read_failure
+	case {{ fromRuntime "Column_Text_Unreadable" }}:
+		return read_failure
+	case {{ fromRuntime "Column_Integer_Unreadable" }}:
+		return read_failure
+	case {{ fromRuntime "Allocation_Failure" }}:
+		return read_failure
+	}
+	unreachable()
+}

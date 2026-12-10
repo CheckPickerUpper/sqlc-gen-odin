@@ -1,0 +1,8 @@
+// read_nullable reads a nullable column: absent when it is SQL NULL, otherwise read by read_value.
+@(private, require_results)
+read_nullable :: proc(reader: ^Result_Reader, column_number: i32, column_name: string, read_value: proc(^Result_Reader, i32, string) -> $T) -> Maybe(T) {
+	if pq.get_is_null(reader.result, reader.row_number, column_number) {
+		return Maybe(T){}
+	}
+	return read_value(reader, column_number, column_name)
+}

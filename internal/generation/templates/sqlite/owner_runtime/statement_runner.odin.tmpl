@@ -1,0 +1,46 @@
+// Nothing_Failed is a row read that has met no failure.
+Nothing_Failed :: struct #all_or_none {}
+
+// Statement_Runner runs one SQLite statement: the connection that prepares
+// it, the allocator that copies its values, and how far the statement got.
+// Reading a row's columns keeps its failures in a Row_Reader instead.
+Statement_Runner :: struct #all_or_none {
+	database: ^sqlite3.Connection,
+	allocator: mem.Allocator,
+	state: Statement_State,
+}
+
+// Statement_State is how far a runner's statement got: prepared with nothing
+// failed, prepared and then failed, or never prepared. Only a prepared
+// statement exists to bind, step or release.
+Statement_State :: union #no_nil {
+	Statement_Ready,
+	Statement_Failed,
+	Statement_Not_Prepared,
+}
+
+// Prepared_Statement is a statement SQLite compiled, and how the runner
+// holds it.
+Prepared_Statement :: struct #all_or_none {
+	statement: ^sqlite3.Statement,
+	lease: Statement_Lease,
+}
+
+// Statement_Ready is a prepared statement that has met no failure, so it can
+// be bound and stepped.
+Statement_Ready :: struct #all_or_none {
+	prepared: Prepared_Statement,
+}
+
+// Statement_Failed is a prepared statement whose binding, columns or running
+// failed: the first failure, which the query returns. It is still released.
+Statement_Failed :: struct #all_or_none {
+	prepared: Prepared_Statement,
+	failure: Query_Failure,
+}
+
+// Statement_Not_Prepared is SQL SQLite compiled no statement from, and why:
+// it refused the SQL, or the SQL holds no statement.
+Statement_Not_Prepared :: struct #all_or_none {
+	failure: Query_Failure,
+}

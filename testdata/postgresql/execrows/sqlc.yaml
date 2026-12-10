@@ -1,0 +1,15 @@
+version: "2"
+plugins:
+  - name: odin
+    process:
+      cmd: sqlc-gen-odin
+sql:
+  - engine: postgresql
+    schema: schema.sql
+    queries: query.sql
+    codegen:
+      - out: generated
+        plugin: odin
+        options:
+          package: postgresql_execrows
+          binding_import: "bindings:odin-postgresql"

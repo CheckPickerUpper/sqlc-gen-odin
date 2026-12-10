@@ -1,0 +1,54 @@
+{{- define "destroy_result" }}
+// {{ .DestroyName }} frees what {{ .SQLName }}'s outcome owns.
+//
+// A query copies every text and blob value it reads, and a failure carries a
+// copy of what the database said, so an outcome a caller keeps owns memory
+// until this frees it. Give it the allocator the query was given.
+//
+// Callers reach it through the destroy_result group, which picks it by the
+// outcome's type. It is private, so a query whose outcome no caller frees
+// leaves no unused public procedure.
+@(private)
+{{ .DestroyName }} :: proc(result: {{ .ResultName }}, allocator := context.allocator) {
+	switch owned in result {
+{{- if eq .Command "one" }}
+	case {{ .RowName }}:
+{{- range .Columns }}
+{{- if .OwnsMemory }}
+{{- if .IsNullable }}
+		if {{ .Name }}, present := owned.{{ .Name }}.?; present {
+			delete({{ .Owned .Name }}, allocator)
+		}
+{{- else }}
+		delete({{ .Owned (printf "owned.%s" .Name) }}, allocator)
+{{- end }}
+{{- end }}
+{{- end }}
+{{- else if eq .Command "many" }}
+	case {{ .RowsName }}:
+{{- if .OwnsMemory }}
+		for row in owned.rows {
+{{- range .Columns }}
+{{- if .OwnsMemory }}
+{{- if .IsNullable }}
+			if {{ .Name }}, present := row.{{ .Name }}.?; present {
+				delete({{ .Owned .Name }}, allocator)
+			}
+{{- else }}
+			delete({{ .Owned (printf "row.%s" .Name) }}, allocator)
+{{- end }}
+{{- end }}
+{{- end }}
+		}
+{{- end }}
+		delete(owned.rows, allocator)
+{{- else if eq .Command "execrows" }}
+	case Rows_Affected:
+{{- else }}
+	case Executed:
+{{- end }}
+	case Query_Error:
+		destroy_query_error(owned, allocator)
+	}
+}
+{{ end -}}

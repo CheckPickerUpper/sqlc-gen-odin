@@ -1,0 +1,15 @@
+{{- define "distinct_read" -}}
+// {{ .ReadHelper }} reads a {{ .QualifiedType }} column as {{ .Representation.ReadHelper }} reads its {{ .Representation.OdinType }}.
+@(private, require_results)
+{{ .ReadHelper }} :: proc(reader: ^Result_Reader, column_number: i32, column_name: string) -> {{ .QualifiedType }} {
+	return {{ .QualifiedType }}({{ .Representation.ReadHelper }}(reader, column_number, column_name))
+}
+{{ end -}}
+
+{{- define "distinct_write" -}}
+// {{ .WriteHelper }} writes a {{ .QualifiedType }} parameter as {{ .Representation.WriteHelper }} writes its {{ .Representation.OdinType }}.
+@(private, require_results)
+{{ .WriteHelper }} :: proc(encoder: ^Parameter_Encoder, value: {{ .QualifiedType }}) -> [^]u8 {
+	return {{ .Representation.WriteHelper }}(encoder, {{ .Representation.OdinType }}(value))
+}
+{{ end -}}

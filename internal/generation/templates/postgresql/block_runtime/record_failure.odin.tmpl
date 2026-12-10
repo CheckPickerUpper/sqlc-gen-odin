@@ -1,0 +1,10 @@
+// record_failure keeps a reader's first failure; later ones follow from it.
+@(private)
+record_failure :: proc(reader: ^Result_Reader, failure: Query_Failure) {
+	switch so_far in reader.failure {
+	case Nothing_Failed:
+		reader.failure = failure
+	case Query_Failure:
+		// The first failure is kept, because every later one follows from it.
+	}
+}

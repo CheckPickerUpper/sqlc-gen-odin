@@ -1,0 +1,12 @@
+// read_failure_of_call is the failure of a step after a query's first row as
+// the Read_Failure that stopped its read.
+@(private, require_results)
+read_failure_of_call :: proc(failure: Sqlite_Call_Failure) -> {{ fromRuntime "Read_Failure" }} {
+	switch call_failure in failure {
+	case {{ fromRuntime "Sqlite_Error" }}:
+		return call_failure
+	case {{ fromRuntime "Allocation_Failure" }}:
+		return call_failure
+	}
+	unreachable()
+}

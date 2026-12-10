@@ -1,0 +1,17 @@
+// expect_row steps a ready :one statement to its first row, recording
+// Row_Not_Found when it has none. A runner that failed is not stepped.
+@(private)
+expect_row :: proc(runner: ^{{ fromRuntime "Statement_Runner" }}) {
+	switch state in runner.state {
+	case {{ fromRuntime "Statement_Ready" }}:
+		switch stepped in step_statement(runner, state) {
+		case Row_Ready:
+			return
+		case Rows_Done:
+			record_failure(runner, {{ fromRuntime "Row_Not_Found" }}{})
+		case Sqlite_Call_Failure:
+			record_failure(runner, query_failure_of_call(stepped))
+		}
+	case {{ fromRuntime "Statement_Failed" }}, {{ fromRuntime "Statement_Not_Prepared" }}:
+	}
+}

@@ -1,0 +1,20 @@
+// read_bytes reads a bytea column from libpq's hex text, \x followed by two
+// hex digits per byte, into bytes allocated with the reader's allocator.
+@(private, require_results)
+read_bytes :: proc(reader: ^Result_Reader, column_number: i32, column_name: string) -> []u8 {
+	text := column_text(reader, column_number)
+	if !strings.has_prefix(text, "\\x") {
+		record_unreadable_text(reader, column_name, "[]u8", text)
+		return []u8{}
+	}
+	value, decode_error := hex.decode(raw_data(text)[2:len(text)], reader.allocator)
+	switch cause in decode_error {
+	case nil:
+		return value
+	case mem.Allocator_Error:
+		record_failure(reader, Allocation_Failure{allocator_error = cause})
+	case hex.Decode_Error:
+		record_unreadable_text(reader, column_name, "[]u8", text)
+	}
+	return []u8{}
+}

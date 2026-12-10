@@ -1,0 +1,15 @@
+// bind_parameter binds one parameter of a ready statement with bind_value. A
+// runner that failed has no statement to bind, or holds a failure that is the
+// one the query returns, so a writer called on it neither calls SQLite nor
+// copies SQLite's message into a failure nobody would free. Every writer
+// binds through it.
+@(private)
+bind_parameter :: proc(runner: ^{{ fromRuntime "Statement_Runner" }}, parameter_number: i32, value: $T, bind_value: proc(statement: ^sqlite3.Statement, parameter_number: i32, value: T) -> sqlite3.Result_Code) {
+	switch state in runner.state {
+	case {{ fromRuntime "Statement_Ready" }}:
+		if result_code := bind_value(state.prepared.statement, parameter_number, value); result_code != .Ok {
+			record_failure(runner, query_failure_of_call(sqlite_error(runner.database, runner.allocator, {{ fromRuntime "Binding_Parameter" }}{parameter_number = parameter_number}, result_code)))
+		}
+	case {{ fromRuntime "Statement_Failed" }}, {{ fromRuntime "Statement_Not_Prepared" }}:
+	}
+}

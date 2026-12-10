@@ -1,0 +1,17 @@
+version: "2"
+plugins:
+  - name: odin
+    process:
+      cmd: sqlc-gen-odin
+sql:
+  - engine: sqlite
+    schema: schema.sql
+    queries: query.sql
+    codegen:
+      - out: generated
+        plugin: odin
+        options:
+          package: sqlite_runtime_import_error_codes
+          binding_import: "bindings:sqlite3"
+          runtime_import: "cases:sqlite/error_codes/generated"
+          runtime_uses_error_codes: true

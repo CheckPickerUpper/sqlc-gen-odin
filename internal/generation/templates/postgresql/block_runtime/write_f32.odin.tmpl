@@ -1,0 +1,6 @@
+// write_f32 writes an f32 parameter as the shortest text that reads back as the same value.
+@(private, require_results)
+write_f32 :: proc(encoder: ^Parameter_Encoder, value: f32) -> [^]u8 {
+	buffer := [64]u8{}
+	return write_parameter_text(encoder, strconv.write_float(buffer[:], f64(value), 'g', -1, 32))
+}

@@ -1,0 +1,28 @@
+// Step_Outcome is what one step of a statement produced.
+@(private)
+Step_Outcome :: union #no_nil {
+	Row_Ready,
+	Rows_Done,
+	Sqlite_Call_Failure,
+}
+
+// Row_Ready is a step that produced a row to read.
+@(private)
+Row_Ready :: struct #all_or_none {}
+
+// Rows_Done is a step that finished the statement.
+@(private)
+Rows_Done :: struct #all_or_none {}
+
+// step_statement runs a runner's ready statement to its next row.
+@(private, require_results)
+step_statement :: proc(runner: ^{{ fromRuntime "Statement_Runner" }}, ready: {{ fromRuntime "Statement_Ready" }}) -> Step_Outcome {
+	result_code := sqlite3.step(ready.prepared.statement)
+	switch {
+	case result_code == .Row:
+		return Row_Ready{}
+	case result_code == .Done:
+		return Rows_Done{}
+	}
+	return sqlite_error(runner.database, runner.allocator, {{ fromRuntime "Stepping_Statement" }}{}, result_code)
+}

@@ -1,0 +1,1 @@
+column_types entry "passage_vec.model_revision_text": no query parameter or result column refers to this table and column

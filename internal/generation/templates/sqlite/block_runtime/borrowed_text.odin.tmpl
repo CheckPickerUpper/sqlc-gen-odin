@@ -1,0 +1,22 @@
+// borrowed_text reads a text column without copying it.
+//
+// The bytes are SQLite's own and stop being valid at the statement's next step
+// or its finalize, so a value that outlives the arm that read it is copied by
+// its caller. read_text is that caller for a text column; an enum column is
+// read by comparing these bytes against the type's members and keeping no
+// string at all.
+@(private, require_results)
+borrowed_text :: proc(reader: ^Row_Reader, column_number: i32, column_name: string) -> string {
+	if received := sqlite3.column_type(reader.statement, column_number); received != .Text {
+		record_storage_mismatch(reader, column_number, column_name, "string", received)
+		return ""
+	}
+	text := sqlite3.column_text(reader.statement, column_number)
+	// sqlite3_column_text answers a text value with a NUL pointer only when
+	// its allocation failed, and the pointer is the binding's cstring rather
+	// than a value this package declares, so there is no Maybe to fold here.
+	if text == nil {
+		return ""
+	}
+	return strings.string_from_ptr((^u8)(text), int(sqlite3.column_bytes(reader.statement, column_number)))
+}

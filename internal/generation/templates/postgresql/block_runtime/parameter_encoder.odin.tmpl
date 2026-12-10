@@ -1,0 +1,46 @@
+// Parameter_Encoder writes parameters as libpq text values with one
+// allocator and keeps the first allocation that failed.
+@(private)
+Parameter_Encoder :: struct #all_or_none {
+	allocator: mem.Allocator,
+	failure: Failure_So_Far,
+}
+
+// write_parameter_text joins a parameter's text parts into one NUL-terminated
+// libpq value, allocated with the encoder's allocator.
+@(private, require_results)
+write_parameter_text :: proc(encoder: ^Parameter_Encoder, parts: ..string) -> [^]u8 {
+	length := 1
+	for part in parts {
+		length += len(part)
+	}
+	value, allocator_error := make([]u8, length, encoder.allocator)
+	if allocator_error != .None {
+		record_encoder_failure(encoder, Allocation_Failure{allocator_error = allocator_error})
+		return nil
+	}
+	offset := 0
+	for part in parts {
+		offset += copy(value[offset:], part)
+	}
+	return raw_data(value)
+}
+
+// record_encoder_failure keeps an encoder's first failure.
+@(private)
+record_encoder_failure :: proc(encoder: ^Parameter_Encoder, failure: Query_Failure) {
+	switch so_far in encoder.failure {
+	case Nothing_Failed:
+		encoder.failure = failure
+	case Query_Failure:
+		// The first failure is kept, because every later one follows from it.
+	}
+}
+
+// release_parameters frees the parameter values an encoder wrote.
+@(private)
+release_parameters :: proc(values: [][^]u8, allocator: mem.Allocator) {
+	for value in values {
+		free(value, allocator)
+	}
+}

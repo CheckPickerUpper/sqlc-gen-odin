@@ -1,0 +1,11 @@
+// write_bytes writes a bytea parameter as hex text, \x followed by two hex digits per byte.
+@(private, require_results)
+write_bytes :: proc(encoder: ^Parameter_Encoder, value: []u8) -> [^]u8 {
+	digits, allocator_error := hex.encode(value, encoder.allocator)
+	defer delete(digits, encoder.allocator)
+	if allocator_error != .None {
+		record_encoder_failure(encoder, Allocation_Failure{allocator_error = allocator_error})
+		return nil
+	}
+	return write_parameter_text(encoder, "\\x", string(digits))
+}

@@ -1,0 +1,10 @@
+// write_bool binds a boolean parameter as the integer 0 or 1.
+@(private)
+write_bool :: proc(runner: ^{{ fromRuntime "Statement_Runner" }}, parameter_number: i32, value: bool) {
+	bind_parameter(runner, parameter_number, value, proc(statement: ^sqlite3.Statement, parameter_number: i32, value: bool) -> sqlite3.Result_Code {
+		if value {
+			return sqlite3.bind_int64(statement, parameter_number, 1)
+		}
+		return sqlite3.bind_int64(statement, parameter_number, 0)
+	})
+}

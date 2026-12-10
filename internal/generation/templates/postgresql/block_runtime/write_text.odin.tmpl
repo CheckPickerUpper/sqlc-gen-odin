@@ -1,0 +1,5 @@
+// write_text writes a text parameter.
+@(private, require_results)
+write_text :: proc(encoder: ^Parameter_Encoder, value: string) -> [^]u8 {
+	return write_parameter_text(encoder, value)
+}

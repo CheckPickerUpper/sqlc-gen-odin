@@ -1,0 +1,1 @@
+plugin options: "error_codes" gives no code to Reading_Interrupted, Row_Not_Found, Allocation_Failure, Column_Read_Failed; "error_codes" names No_Such_Failure, which no sqlite outcome holds; give each sqlite failure exactly one code in "error_codes" and one message in "error_messages"

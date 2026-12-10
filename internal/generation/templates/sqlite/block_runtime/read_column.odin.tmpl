@@ -1,0 +1,21 @@
+// read_column reads a NOT NULL column with read_value. A row whose reading
+// fails is returned with what was read before the failure, so once a column
+// fails, it and every later column of the row hold their type's zero value:
+// a later column is not read at all, and copies nothing. Every NOT NULL column
+// is read through it, and every nullable column through read_nullable, which
+// does the same.
+@(private, require_results)
+read_column :: proc(reader: ^Row_Reader, column_number: i32, column_name: string, read_value: proc(^Row_Reader, i32, string) -> $T) -> T {
+	switch _ in reader.failure {
+	case {{ fromRuntime "Nothing_Failed" }}:
+	case {{ fromRuntime "Column_Read_Failed" }}:
+		return T{}
+	}
+	value := read_value(reader, column_number, column_name)
+	switch _ in reader.failure {
+	case {{ fromRuntime "Nothing_Failed" }}:
+	case {{ fromRuntime "Column_Read_Failed" }}:
+		return T{}
+	}
+	return value
+}

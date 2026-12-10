@@ -1,0 +1,10 @@
+// read_i64 reads an i64 column from its decimal text.
+@(private, require_results)
+read_i64 :: proc(reader: ^Result_Reader, column_number: i32, column_name: string) -> i64 {
+	text := column_text(reader, column_number)
+	value, parsed := strconv.parse_i64_of_base(text, 10)
+	if !parsed {
+		record_unreadable_text(reader, column_name, "i64", text)
+	}
+	return value
+}

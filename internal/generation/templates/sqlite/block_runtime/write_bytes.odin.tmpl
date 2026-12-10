@@ -1,0 +1,11 @@
+// write_bytes binds a blob parameter; SQLite copies it. An empty blob binds
+// a zero-length blob, because SQLite binds NULL for a nil pointer.
+@(private)
+write_bytes :: proc(runner: ^{{ fromRuntime "Statement_Runner" }}, parameter_number: i32, value: []u8) {
+	bind_parameter(runner, parameter_number, value, proc(statement: ^sqlite3.Statement, parameter_number: i32, value: []u8) -> sqlite3.Result_Code {
+		if len(value) == 0 {
+			return sqlite3.bind_zeroblob(statement, parameter_number, 0)
+		}
+		return sqlite3.bind_blob64(statement, parameter_number, raw_data(value), i64(len(value)), sqlite3.Destructor{behaviour = .Transient})
+	})
+}

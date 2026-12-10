@@ -1,0 +1,25 @@
+version: "2"
+plugins:
+  - name: odin
+    process:
+      cmd: sqlc-gen-odin
+sql:
+  - engine: postgresql
+    schema: schema.sql
+    queries: query.sql
+    codegen:
+      - out: generated
+        plugin: odin
+        options:
+          package: postgresql_distinct_text
+          binding_import: "bindings:odin-postgresql"
+          query_name_type:
+            type: kinds.Query_Name
+            import: "../kinds"
+          column_types:
+            documents.digest:
+              type: kinds.Digest
+              import: "../kinds"
+            documents.previous_digest:
+              type: kinds.Digest
+              import: "../kinds"

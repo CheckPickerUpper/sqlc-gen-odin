@@ -1,0 +1,9 @@
+// read_i64 reads an i64 column stored as an integer.
+@(private, require_results)
+read_i64 :: proc(reader: ^Row_Reader, column_number: i32, column_name: string) -> i64 {
+	if received := sqlite3.column_type(reader.statement, column_number); received != .Integer {
+		record_storage_mismatch(reader, column_number, column_name, "i64", received)
+		return 0
+	}
+	return sqlite3.column_int64(reader.statement, column_number)
+}

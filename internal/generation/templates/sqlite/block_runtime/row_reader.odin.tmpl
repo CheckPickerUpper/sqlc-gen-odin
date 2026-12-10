@@ -1,0 +1,37 @@
+// Reading_So_Far is the first failure met while reading a row's columns,
+// with the column it was met in, or that none has been.
+@(private)
+Reading_So_Far :: union #no_nil {
+	{{ fromRuntime "Nothing_Failed" }},
+	{{ fromRuntime "Column_Read_Failed" }},
+}
+
+// Row_Reader reads the columns of the row a statement stepped to: the
+// statement, the allocator that copies its values, and the first failure
+// reading them met. It holds only failures a read can meet, so a query that
+// fails part way through a row has no arm for a preparing or binding failure.
+@(private)
+Row_Reader :: struct #all_or_none {
+	statement: ^sqlite3.Statement,
+	allocator: mem.Allocator,
+	failure: Reading_So_Far,
+}
+
+// read_row starts reading the row a runner's ready statement stepped to.
+@(private, require_results)
+read_row :: proc(runner: ^{{ fromRuntime "Statement_Runner" }}, ready: {{ fromRuntime "Statement_Ready" }}) -> Row_Reader {
+	return Row_Reader{statement = ready.prepared.statement, allocator = runner.allocator, failure = {{ fromRuntime "Nothing_Failed" }}{}}
+}
+
+// record_read_failure keeps a reader's first failure, with the number and
+// name of the column it was met in; later ones follow from it. Every column
+// reader records its failure here.
+@(private)
+record_read_failure :: proc(reader: ^Row_Reader, column_number: i32, column_name: string, failure: {{ fromRuntime "Read_Failure" }}) {
+	switch so_far in reader.failure {
+	case {{ fromRuntime "Nothing_Failed" }}:
+		reader.failure = {{ fromRuntime "Column_Read_Failed" }}{failure = failure, failed_column = {{ fromRuntime "Column_Failed" }}{column_name = column_name, column_number = {{ fromRuntime "Column_Number" }}(column_number)}}
+	case {{ fromRuntime "Column_Read_Failed" }}:
+		// The first failure is kept, because every later one follows from it.
+	}
+}

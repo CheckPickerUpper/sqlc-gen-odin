@@ -1,0 +1,174 @@
+{{- define "query_declarations" }}
+// {{ .SQLConstantName }} is the SQL text of {{ .SQLName }}.
+{{ .SQLConstantName }} :: {{ .SQLLiteral }}
+{{- if .Params }}
+
+// {{ .ParamsName }} is the parameters of {{ .SQLName }}.
+{{ .ParamsName }} :: struct #all_or_none {
+{{- range .Params }}
+	{{ .Name }}: {{ .OdinType }},
+{{- end }}
+}
+{{- end }}
+{{- if and .Columns (or (eq .Command "one") (eq .Command "many")) }}
+
+// {{ .RowName }} is one row of {{ .SQLName }}.
+{{ .RowName }} :: struct #all_or_none {
+{{- range .Columns }}
+	{{ .Name }}: {{ .OdinType }},
+{{- end }}
+}
+{{- end }}
+{{- if and .Columns (eq .Command "many") }}
+
+// {{ .RowsName }} is every row of {{ .SQLName }}, in the order they were read.
+{{ .RowsName }} :: struct #all_or_none {
+	rows: []{{ .RowName }},
+}
+{{- end }}
+{{ end -}}
+
+{{- define "procedure_comment" }}
+// {{ .ProcedureName }} runs {{ .SQLName }}.
+{{- range .Comments }}
+//{{ . }}
+{{- end }}
+{{- end -}}
+
+{{- define "run_query" }}
+{{- if .Params }}
+	encoder := Parameter_Encoder{allocator = allocator, failure = Nothing_Failed{}}
+	values := [{{ len .Params }}][^]u8{
+{{- range .Params }}
+{{- if .IsNullable }}
+		write_nullable(&encoder, params.{{ .Name }}, {{ .Helper }}),
+{{- else }}
+		{{ .Helper }}(&encoder, params.{{ .Name }}),
+{{- end }}
+{{- end }}
+	}
+	defer release_parameters(values[:], allocator)
+	reader := run_query(connection, {{ .SQLConstantName }}, values[:], encoder.failure, {{ template "expected_result" . }}, {{ len .Columns }}, allocator)
+{{- else }}
+	reader := run_query(connection, {{ .SQLConstantName }}, [][^]u8{}, Nothing_Failed{}, {{ template "expected_result" . }}, {{ len .Columns }}, allocator)
+{{- end }}
+	defer pq.clear(reader.result)
+	switch so_far in reader.failure {
+	case Nothing_Failed:
+	case Query_Failure:
+		return Query_Error{query_name = {{ printf "%q" .SQLName }}, failure = so_far}
+	}
+{{- end -}}
+
+{{- define "expected_result" }}{{ if or (eq .Command "one") (eq .Command "many") }}.Rows{{ else }}.Command{{ end }}{{ end -}}
+
+{{- define "procedure_signature" -}}
+@(require_results)
+{{ .ProcedureName }} :: proc(connection: pq.Conn, {{ if .Params }}params: {{ .ParamsName }}, {{ end }}allocator := context.allocator) -> {{ .ResultName }} {
+{{- end -}}
+
+{{- define "row_literal" }}{{ .RowName }}{
+{{- range .Columns }}
+{{- if .IsNullable }}
+		{{ .Name }} = read_nullable(&reader, {{ .Position }}, {{ printf "%q" .SQLName }}, {{ .Helper }}),
+{{- else }}
+		{{ .Name }} = {{ .Helper }}(&reader, {{ .Position }}, {{ printf "%q" .SQLName }}),
+{{- end }}
+{{- end }}
+	}
+{{- end -}}
+
+{{- define "command_one" }}
+// {{ .ResultName }} is the outcome of {{ .SQLName }}: its row, or why it failed.
+{{ .ResultName }} :: union #no_nil {
+	{{ .RowName }},
+	Query_Error,
+}
+{{ template "procedure_comment" . }}
+{{ template "procedure_signature" . }}
+{{- template "run_query" . }}
+	if pq.n_tuples(reader.result) < 1 {
+		return Query_Error{query_name = {{ printf "%q" .SQLName }}, failure = Row_Not_Found{}}
+	}
+	row := {{ template "row_literal" . }}
+	switch so_far in reader.failure {
+	case Nothing_Failed:
+	case Query_Failure:
+		return Query_Error{query_name = {{ printf "%q" .SQLName }}, failure = so_far}
+	}
+	return row
+}
+{{ template "destroy_result" . }}
+{{ end -}}
+
+{{- define "command_many" }}
+// {{ .ResultName }} is the outcome of {{ .SQLName }}: its rows, or why it failed.
+{{ .ResultName }} :: union #no_nil {
+	{{ .RowsName }},
+	Query_Error,
+}
+{{ template "procedure_comment" . }}
+{{ template "procedure_signature" . }}
+{{- template "run_query" . }}
+	rows, allocator_error := make([]{{ .RowName }}, pq.n_tuples(reader.result), allocator)
+	if allocator_error != .None {
+		return Query_Error{query_name = {{ printf "%q" .SQLName }}, failure = Allocation_Failure{allocator_error = allocator_error}}
+	}
+	for &row, row_number in rows {
+		reader.row_number = i32(row_number)
+		row = {{ template "many_row_literal" . }}
+		switch so_far in reader.failure {
+		case Nothing_Failed:
+		case Query_Failure:
+			return Query_Error{query_name = {{ printf "%q" .SQLName }}, failure = so_far}
+		}
+	}
+	return {{ .RowsName }}{rows = rows}
+}
+{{ template "destroy_result" . }}
+{{ end -}}
+
+{{- define "command_exec" }}
+// {{ .ResultName }} is the outcome of {{ .SQLName }}: Executed, or why it failed.
+{{ .ResultName }} :: union #no_nil {
+	Executed,
+	Query_Error,
+}
+{{ template "procedure_comment" . }}
+{{ template "procedure_signature" . }}
+{{- template "run_query" . }}
+	return Executed{}
+}
+{{ template "destroy_result" . }}
+{{ end -}}
+
+{{- define "command_execrows" }}
+// {{ .ResultName }} is the outcome of {{ .SQLName }}: the rows it changed, or why it failed.
+{{ .ResultName }} :: union #no_nil {
+	Rows_Affected,
+	Query_Error,
+}
+{{ template "procedure_comment" . }}
+{{ template "procedure_signature" . }}
+{{- template "run_query" . }}
+	count := read_affected_row_count(&reader)
+	switch so_far in reader.failure {
+	case Nothing_Failed:
+	case Query_Failure:
+		return Query_Error{query_name = {{ printf "%q" .SQLName }}, failure = so_far}
+	}
+	return Rows_Affected{count = count}
+}
+{{ template "destroy_result" . }}
+{{ end -}}
+
+{{- define "many_row_literal" }}{{ .RowName }}{
+{{- range .Columns }}
+{{- if .IsNullable }}
+			{{ .Name }} = read_nullable(&reader, {{ .Position }}, {{ printf "%q" .SQLName }}, {{ .Helper }}),
+{{- else }}
+			{{ .Name }} = {{ .Helper }}(&reader, {{ .Position }}, {{ printf "%q" .SQLName }}),
+{{- end }}
+{{- end }}
+		}
+{{- end -}}

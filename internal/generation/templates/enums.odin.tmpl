@@ -1,0 +1,20 @@
+{{- define "enums" -}}
+{{- range $position, $enum := . }}
+{{- if $position }}
+{{ end }}
+// {{ $enum.TypeName }} is a SQL enum.
+{{ $enum.TypeName }} :: enum {
+{{- range $enum.Members }}
+	{{ .Name }},
+{{- end }}
+}
+
+// {{ $enum.TextTableName }} is the SQL text of each {{ $enum.TypeName }} member, read-only.
+@(rodata)
+{{ $enum.TextTableName }} := [{{ $enum.TypeName }}]string {
+{{- range $enum.Members }}
+	.{{ .Name }} = {{ printf "%q" .Text }},
+{{- end }}
+}
+{{- end }}
+{{ end -}}

@@ -1,0 +1,21 @@
+// Nothing_Failed is a result that has met no failure.
+@(private)
+Nothing_Failed :: struct #all_or_none {}
+
+// Failure_So_Far is the first failure met while writing a query's parameters
+// or reading its result, or that none has been.
+@(private)
+Failure_So_Far :: union #no_nil {
+	Nothing_Failed,
+	Query_Failure,
+}
+
+// Result_Reader reads one libpq result: the row being read, the allocator
+// that copies its values, and the first failure met while reading it.
+@(private)
+Result_Reader :: struct #all_or_none {
+	result: pq.Result,
+	row_number: i32,
+	allocator: mem.Allocator,
+	failure: Failure_So_Far,
+}
