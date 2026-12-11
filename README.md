@@ -2,15 +2,15 @@
 
 A [sqlc](https://sqlc.dev) plugin that generates type-safe Odin code from SQL.
 
-sqlc reads your schema and queries, checks each query against the schema, and works out the type of every parameter and result column. This plugin turns that into Odin: one procedure per query, one struct per row, with no column read by hand.
+sqlc reads your schema and queries, checks each query against the schema, and resolves the type of every parameter and result column. This plugin turns those checked queries into Odin: one procedure per query and one struct per row.
 
 ## What the generated code guarantees
 
 - A query that names a missing table or column, or passes the wrong number of arguments, fails when you run `sqlc generate`, not at run time.
-- Every parameter and result column has an exact Odin type. A nullable column is a `Maybe(T)`.
-- A SQL type the plugin cannot map stops `sqlc generate` with an error naming the query, the column and the type. Nothing falls back to `string` or `rawptr`.
-- Every query returns a named `union #no_nil` of its result and its `Query_Error`, never a `(T, bool)` pair or a nil.
-- Every generated procedure is `@(require_results)`, so the compiler refuses a call whose result is never read.
+- Parameters and result columns carry exact Odin types, with `Maybe(T)` for nullable columns.
+- Unmapped SQL types stop `sqlc generate` with an error naming the query, the column and the type; the plugin never emits `string` or `rawptr` fallbacks.
+- Each query returns a named `union #no_nil` of its result and `Query_Error`, never a `(T, bool)` pair or nil.
+- Generated procedures carry `@(require_results)`, so the compiler refuses a call whose result is ignored.
 - Row and parameter structs are `#all_or_none`, so a literal that leaves out a field does not compile.
 - The generated code passes `odin check` with `-vet -strict-style -vet-cast -vet-using-param -vet-unused-procedures -disallow-do -warnings-as-errors`.
 
@@ -43,20 +43,30 @@ Then run `sqlc generate`.
 |---|---|---|
 | `binding_import` | yes | The import path of the binding package your project supplies: [laytan/odin-postgresql](https://github.com/laytan/odin-postgresql) for `postgresql`, and for `sqlite` a package that binds the calls listed under "The SQLite binding" below. Odin has no package registry, so the generated code imports whichever copy your project keeps. |
 | `package` | no | The Odin package name of the generated files. It defaults to the last folder of `out`. |
-| `package_per_file` | no | For SQLite, put each SQL file in its own Odin package while sharing one runtime. Defaults to `false`. |
-| `column_types` | no | A map from `<table>.<column>` to an Odin type: a fixed-length float32 vector such as `[384]f32`, or a type from the type table below, using that engine's read and write helpers. |
+| `package_per_file` | no | For `sqlite`, put each SQL file in its own Odin package while sharing one runtime. Defaults to `false`. Setting it on `postgresql` is an error. |
+| `column_types` | no | A map from `<table>.<column>` to an Odin type: a fixed-length float32 vector such as `[384]f32`, a type from the type table below, or an object declaring a [distinct column type](#a-projects-own-distinct-type). |
+| `enum_columns` | no | For `sqlite`, a map from `<table>.<column>` on a text column to an object declaring a project's Odin enum stored by its members' names. Setting it on `postgresql` is an error. See [A project's own enum, held by its members' names](#a-projects-own-enum-held-by-its-members-names). |
 | `query_name_type` | no | The distinct type the generated `Query_Error` holds the failed query's name as, written like a [distinct column type](#a-projects-own-distinct-type): an object with `type`, such as `kinds.Query_Name`, and `import`, the path of the package that declares it, such as `"../kinds"`. The type is declared over `string`. Without it, `query_name` is a `string`. See [Failures](#failures). |
-| `runtime_import` | no | The import path of another block's generated package, such as `"shared:queries/library"`, for a `sqlite` block that should use that package's outcome types and runtime helpers rather than its own. See [One runtime for several blocks](#one-runtime-for-several-blocks). |
+| `runtime_import` | no | The import path of another block's generated package, such as `"shared:queries/library"`, for a `sqlite` block that uses that package's outcome types and connection runtime instead of generating its own. See [One runtime for several blocks](#one-runtime-for-several-blocks). |
 | `runtime_uses_error_codes` | no | On a block with `runtime_import`, `true` when the block that generates the imported package sets `error_codes`. See [One runtime for several blocks](#one-runtime-for-several-blocks). |
 | `interrupted_reads` | no | What a `sqlite` `:one` or `:many` query returns when it fails after it began reading its result: `return_rows`, the default, returns what it read in a `Reading_Interrupted` member of its outcome, and `count_rows` frees what it read and returns a `Query_Error` whose failure is `Read_Stopped`. Any other value, or the option on a `postgresql` block, is an error. See [Failures](#failures). |
 | `error_codes` | no | A map from each failure under "Failures" below, `Query_Error` included, to its permanent error code, such as `AB-1001`, for a project that enforces permanent error codes on its outcomes. Each failure is then written with `@(error_code = "...")`, and each success member and each member of a union a failure holds, such as the step a `Sqlite_Error` names (`Preparing_Statement`, `Binding_Parameter`, `Stepping_Statement`), with `@(not_an_error)`, so the project compiles with `-custom-attribute:error_code,not_an_error`. A block that sets `error_codes` sets `error_messages` for the same failures. A failure left without a code, or a name that is no failure of the engine, is an error. |
 | `error_messages` | no | A map from each failure `error_codes` gives a code to its user-facing message template, such as `"The query returned {received, plural, one {# column} other {# columns}}."`. Each failure's comment then ends with `// @message <the message>`. A failure with a code and no message, a message on a block with no codes, a name that is no failure of the engine, and a message holding a line break are each an error naming the option. See [Failures](#failures). |
 
-An unknown option is an error, so a misspelled option never goes unnoticed.
+An unknown option stops `sqlc generate` with an error.
 
 ### The SQLite binding
 
-The generated SQLite code calls these, without SQLite's `sqlite3_` prefix, so the binding package must declare each one by that name: the types `Connection`, `Statement`, `Result_Code` (an enum with SQLite's codes, including `Ok`, `Row` and `Done`), `Storage_Class` (an enum with SQLite's storage classes `Integer`, `Float`, `Text`, `Blob` and `Null`, which `column_type` returns) and `Destructor`; the constant `PREPARE_PERSISTENT`; `prepare_v2` and `prepare_v3`, whose statement parameter is `^Maybe(^Statement)`, because SQLite leaves it NULL when it compiles no statement; and `step`, `reset`, `clear_bindings`, `finalize`, `close_v2`, `errmsg`, `extended_errcode`, `changes64`, `column_count`, `column_type`, the `column_*` reader and `bind_*` writer of each type the queries use, as the type table below names them.
+The generated SQLite code imports the binding package as `sqlite3` and calls SQLite's C symbols without the `sqlite3_` prefix. The binding package must declare:
+
+- `Connection` and `Statement`, opaque structs held by pointer.
+- `Result_Code`, an enum covering SQLite's result codes, including `Ok`, `Row` and `Done`.
+- `Storage_Class`, an enum with `Integer`, `Float`, `Text`, `Blob` and `Null`, returned by `column_type`.
+- `Destructor`, a type with a `behaviour` field accepting `.Static` and `.Transient`.
+- `PREPARE_PERSISTENT`, the constant for `SQLITE_PREPARE_PERSISTENT`.
+- `prepare_v2` and `prepare_v3`, taking a `^Maybe(^Statement)` output parameter because SQLite leaves it `nil` when it compiles no statement, plus `step`, `reset`, `clear_bindings`, `finalize`, `close_v2`, `errmsg`, `extended_errcode`, `changes64`, `column_count` and `column_type`.
+- The `column_*` readers your queries use: `column_int64` for integers and booleans, `column_double` for floats, `column_text` and `column_bytes` for text, and `column_blob` and `column_bytes` for blobs.
+- The `bind_*` writers your queries use: `bind_int64` for integers and booleans, `bind_double` for floats, `bind_text` and `bind_text64` for text, `bind_blob64` and `bind_zeroblob` for blobs and `[N]f32` vectors, and `bind_null` for nullable parameters.
 
 A statement is prepared once per connection and SQL text, with `SQLITE_PREPARE_PERSISTENT`, and kept: each later run of that query on that connection resets it, clears its parameters and runs it again. A query run again while its kept statement is running, as from a function SQLite calls while stepping it, gets a statement of its own for that run. Close a connection with the generated `close_connection`, which finalizes the connection's kept statements and then calls `sqlite3_close_v2`; a statement still running then is finalized when its run ends, and SQLite closes the connection with it.
 
@@ -131,11 +141,13 @@ which convert to and from that type through its own helpers, and
 The generated files import the package under the qualifier, and only the files
 that name it.
 
-Generation refuses, naming the entry, a type that is not a qualifier and a type
-name, an object with a key other than `type` and `import`, a qualifier that is an Odin keyword or a name the generated code
-already imports another package as, an object with no `import`, two entries
-that import one qualifier from two paths, and one distinct type declared on
-columns whose SQL types map to two Odin types.
+Generation refuses an entry by name when any of these holds:
+
+- `type` is not a package qualifier and a type name.
+- The object has a key other than `type` and `import`, or omits `import`.
+- The qualifier is an Odin keyword or a name the generated code uses for another import.
+- Two entries import the same qualifier from different paths.
+- One distinct type is declared on columns whose SQL types map to different Odin types.
 
 #### A project's own enum, held by its members' names
 
@@ -146,9 +158,9 @@ the same object `column_types` takes:
 ```yaml
 options:
   enum_columns:
-    question_model_unreachable.transport_failure_text:
-      type: stored_model_failures.Stored_Transport_Failure
-      import: "../stored_model_failures"
+    documents.status:
+      type: kinds.Document_Status
+      import: "../kinds"
 ```
 
 The row field and the parameter are the enum, or a `Maybe` of it for a
@@ -163,8 +175,8 @@ entry that no query parameter or result column refers to is left out. One that
 names no column of any table in the schema is refused by name, and so are a
 column that `column_types` declares too, one Odin type declared both as a
 distinct type and as an enum, and an `enum_columns` entry on PostgreSQL, whose
-enums are declared in SQL. Every refusal `column_types` gives a distinct type
-holds here too.
+enums are declared in SQL. Every distinct-type refusal from `column_types` also
+applies to referenced entries.
 
 ### One runtime for several blocks
 
@@ -176,13 +188,13 @@ A block that sets `runtime_import` declares no failure of its own, so setting `e
 
 The dependent block must set the same `interrupted_reads` value as the block that generates the imported package, because its statements name that package's `Reading_Interrupted` or `Read_Stopped`, and sqlc runs each block alone, so neither block can read the other's value. A different value is a compile error naming the declaration the imported package lacks.
 
-`runtime_import` is supported only for `sqlite`; on a `postgresql` block it is an error naming the option and the engine. A path whose last element is not an Odin identifier, or is a name the generated code already imports another package as, such as `sqlite3` for the binding or `strings` for `core:strings`, is an error too.
+`runtime_import` is supported only for `sqlite`; on a `postgresql` block it is an error naming the option and the engine. A path whose last element is not an Odin identifier, is an Odin keyword, or is a name the generated code uses for another import (such as `sqlite3` for the binding or `strings` for `core:strings`) is an error too.
 
 ## The generated code
 
-For each SQL file the plugin writes `<file>.sql.odin`, plus `query_outcomes.odin` with the error types, `destroy_result.odin` with the `destroy_result` group, `query_runtime.odin` with the helpers the queries use, private except those that must be one copy for every block, and `enums.odin` when the schema has enums. A query file named for tests adds `query_runtime_test.odin`; see [Queries only tests run](#queries-only-tests-run).
+For each SQL file the plugin writes `<file>.sql.odin`, plus `query_outcomes.odin` with the error types, `destroy_result.odin` with the `destroy_result` group, `query_runtime.odin` with the helpers the queries use (private except those that must be one copy for every block), and `enums.odin` when the schema has enums. A query file named for tests adds `query_runtime_test.odin` when those queries use runtime helpers no normal-build query uses; see [Queries only tests run](#queries-only-tests-run).
 
-With `package_per_file: true`, a SQLite block named `queries` writes `authors.sql` into `out/authors_queries`, with that file's `destroy_result` and any conversions for distinct column types. The SQL file's stem must form an Odin identifier. Import only the statement packages your program runs. All of the block's statements use the column readers and writers at `out`. The connection runtime and its outcome types live at `out` or in the package named by `runtime_import`. Write relative imports as paths from `out` and the generator adjusts them for each statement package.
+With `package_per_file: true`, a SQLite block named `queries` writes `authors.sql` into `out/authors_queries`, along with that file's `destroy_result` and any conversions for distinct column types or `enum_columns`, so your program can import only the statement packages it runs. Each SQL file's stem combined with the block package (`<stem>_<package>`) must be a valid Odin identifier and not a keyword. The shared column readers and writers live at `out`, while the connection runtime and outcome types live at `out` or in the package named by `runtime_import`. Write relative imports as paths from `out`, and the generator adjusts them for each statement package. Setting `package_per_file: true` on `postgresql` is an error.
 
 A query such as
 
@@ -216,7 +228,9 @@ get_author :: proc(connection: pq.Conn, params: Get_Author_Params, allocator := 
 and is read with a `switch`:
 
 ```odin
-switch outcome in queries.get_author(connection, queries.Get_Author_Params{id = 1}) {
+result := queries.get_author(connection, queries.Get_Author_Params{id = 1})
+defer queries.destroy_result(result)
+switch outcome in result {
 case queries.Get_Author_Row:
 	fmt.println(outcome.name)
 case queries.Query_Error:
@@ -244,18 +258,17 @@ options:
     import: "../kinds"
 ```
 
-`query_outcomes.odin` then imports that package by its qualifier, once, and declares `query_name: kinds.Query_Name`. Each query builds its `Query_Error` with its name as a string constant, which Odin gives the field's type. Generation refuses, naming the option, a type that is not a qualifier and a type name, a qualifier that is an Odin keyword or a name the generated code already imports another package as, an object with no `import`, and a qualifier a `column_types` entry imports from another path.
+`query_outcomes.odin` then imports that package by its qualifier, once, and declares `query_name: kinds.Query_Name`. Each query builds its `Query_Error` with its name as a string constant, which Odin gives the field's type. Generation refuses, naming the option, a type that is not a qualifier and a type name, a qualifier that is an Odin keyword or a name the generated code uses for another import, an object with no `import`, and a qualifier a `column_types` or `enum_columns` entry imports from another path.
 
-Each member keeps the facts the code had when it failed:
+Each `Query_Failure` member carries the facts the code had when it failed.
 
-| Engine | Members |
-|---|---|
-| PostgreSQL | `Server_Error` (severity, SQL state, message, detail, hint), `Client_Error` (libpq's message when the server sent no SQL state), `Unexpected_Result_Status`, `Column_Count_Mismatch`, `Row_Not_Found`, `Column_Text_Unreadable` (column, Odin type, text), `Affected_Row_Count_Unreadable`, `Allocation_Failure` |
-| SQLite | `Sqlite_Error` (the call that failed, result code, extended result code, message), `Column_Count_Mismatch`, `Row_Not_Found`, `Column_Storage_Mismatch` (column, Odin type, the storage class SQLite used), `Column_Text_Unreadable`, `Column_Integer_Unreadable`, `Allocation_Failure`, `Column_Read_Failed` (the first failure a row's columns met and the `Column_Failed` it was met in, which the runtime holds while it reads a row), and with `interrupted_reads: count_rows`, `Read_Stopped` |
+On PostgreSQL, `Query_Failure` holds `Server_Error` with severity, SQL state, message, detail and hint; `Client_Error` with libpq's message when the server sent no SQL state; `Unexpected_Result_Status`; `Column_Count_Mismatch`; `Row_Not_Found`; `Column_Text_Unreadable` with column name, Odin type and text; `Affected_Row_Count_Unreadable`; and `Allocation_Failure`.
+
+On SQLite, `Query_Failure` holds `Sqlite_Error` with the failing operation, result code, extended result code and message; `Column_Count_Mismatch`; `Row_Not_Found`; `Column_Storage_Mismatch` with column name, Odin type and the SQLite storage class received; `Column_Text_Unreadable`; `Column_Integer_Unreadable`; `Allocation_Failure`; and, when `interrupted_reads: count_rows`, `Read_Stopped`. Outside `Query_Failure`, SQLite also declares `Column_Read_Failed`, which the row reader uses to hold the first column failure and its `Column_Failed` while reading a row.
 
 A SQLite `:one` or `:many` query can fail after it began reading its result: a step after some rows, a column's value, the copy of a text or blob, or the append of a finished row. A failure before any row was read, such as a prepare, bind or first step failure, is `Query_Error` alone. What a later failure returns is the block's `interrupted_reads` option. With either value, the failure names its column in a `Failed_Column`: `Column_Failed`, with the column's `column_name` and its `column_number`, a `Column_Number` counted from 0, when a column's value or its copy failed; `No_Column_Failed` when a step or an append did.
 
-With `return_rows`, the default, the query returns `Reading_Interrupted(<Reading>)`, a third member of its outcome beside the success and `Query_Error`. It holds `read_so_far`, what the query read, `query_error`, the failure that stopped it, and `failed_column`, a `Failed_Column`. For `:one` the reading is the row struct; for `:many` it is `<Query>_Read_So_Far`, whose `rows` holds the rows it finished and whose `unfinished_row` holds the row it was reading when a column or the append of that row failed. In a row being read, the columns before the one that failed hold what was read, and that column and every later one hold their zero value, or are absent when nullable; nothing after the failure is read or copied. With `error_codes`, `Reading_Interrupted` takes a code and a message of its own.
+With `return_rows`, the default, the query returns `Reading_Interrupted(<Reading>)`, a third member of its outcome beside the success and `Query_Error`. It holds `read_so_far`, what the query read, `query_error`, the failure that stopped it, and `failed_column`, a `Failed_Column`. For `:one` the reading is the row struct; for `:many` it is `<Query>_Read_So_Far`, whose `rows` holds the rows it finished and whose `unfinished_row` holds the row it was reading when a column or the append of that row failed. In a row being read, the columns before the one that failed hold what was read, and the reader stops reading and copying remaining columns, leaving that column and every later one at their zero value or absent when nullable. With `error_codes`, `Reading_Interrupted` takes a code and a message of its own.
 
 With `count_rows`, each `:one` and `:many` outcome has two members, the success and `Query_Error`. The query frees what it read with its own destroyer and returns a `Query_Error` whose failure is `Read_Stopped`, which holds:
 
@@ -265,9 +278,9 @@ With `count_rows`, each `:one` and `:many` outcome has two members, the success 
 
 The block then declares no `Reading_Interrupted`, and with `error_codes`, `Read_Stopped` takes a code and a message of its own and `Reading_Interrupted` is no failure the block holds.
 
-#### Codes and messages
+#### Error codes
 
-Every failure in the table above, with `Query_Error` and the one `interrupted_reads` adds, takes one code from `error_codes` and one message from `error_messages`, and a block gives both or neither. The message is written as the last line of the failure's comment, above its code:
+Every failure listed above (including `Query_Error`, `Column_Read_Failed` on SQLite, and whichever of `Reading_Interrupted` or `Read_Stopped` the block's `interrupted_reads` selects) takes one code from `error_codes` and one message from `error_messages`, and a block gives both or neither. The message is written as the last line of the failure's comment, above its code:
 
 ```odin
 // Row_Not_Found is a :one query that returned no rows.
@@ -280,7 +293,7 @@ The plugin writes each message as given. A project's error-code checker validate
 
 ### Memory
 
-Texts, byte slices, row slices and error messages are copied with the `allocator` argument, which defaults to `context.allocator`. Free an outcome with `destroy_result(outcome, allocator)`, a procedure group over one private destroyer per query that picks the destroyer by the outcome's type. A query whose outcome you never free leaves no unused procedure behind, so the package passes `-vet-unused-procedures` whichever outcomes you free. `destroy_query_error(failure, allocator)` frees a `Query_Error` you keep on its own. A SQLite query's `destroy_result` also frees everything a `Reading_Interrupted` holds, and `destroy_query_error` the copy of SQLite's message a `Read_Stopped` holds. A PostgreSQL query that fails part way through a result leaves what it copied so far, so pass an arena and free it once you are done with the result.
+Texts, byte slices, row slices and error messages are copied with the `allocator` argument, which defaults to `context.allocator`. Free an outcome with `destroy_result(outcome, allocator)`, a procedure group over one private destroyer per query that picks the destroyer by the outcome's type. A query whose outcome you never free leaves no unused procedure behind, so the package passes `-vet-unused-procedures` whichever outcomes you free. A query named `DestroyResult`, whose procedure would be `destroy_result`, is refused. `destroy_query_error(failure, allocator)` frees a `Query_Error` you keep on its own: on PostgreSQL it frees the strings copied for `Server_Error`, `Client_Error`, `Column_Text_Unreadable` and `Affected_Row_Count_Unreadable`, and on SQLite it frees `Sqlite_Error.message` and `Column_Text_Unreadable.text`, including when either is wrapped inside `Read_Stopped`. A SQLite query's `destroy_result` also frees everything a `Reading_Interrupted` holds. A PostgreSQL query that fails part way through a result leaves what it copied so far, so pass an arena and free it once you are done with the result.
 
 ### Queries only tests run
 
@@ -292,7 +305,7 @@ queries:
   - db/test_queries/fixtures_test.sql
 ```
 
-Its procedures are written to `fixtures_test.sql.odin`, whose first line is `#+test`, so `odin build` and `odin check` leave them out and only `odin test` compiles them. Runtime helpers that only those procedures use go to `query_runtime_test.odin`, also `#+test`, and `destroy_result` names their destroyers only under `when ODIN_TEST`. A normal build therefore holds none of them, and `-vet-unused-procedures` does not report them in it. A query named `DestroyResult`, whose procedure would be `destroy_result`, is refused.
+Its procedures are written to `fixtures_test.sql.odin`, whose first line is `#+test`, so `odin build` and `odin check` leave them out and only `odin test` compiles them. Runtime helpers that only those procedures use go to `query_runtime_test.odin`, also `#+test`, and `destroy_result` names their destroyers only under `when ODIN_TEST`. A normal build therefore holds none of them, and `-vet-unused-procedures` does not report them in it.
 
 ## Types
 
@@ -320,11 +333,11 @@ Not mapped yet, and so a generation error: dates and times, `numeric`, `uuid`, `
 
 ## Contributing
 
-Only the SQL types and commands listed here are implemented so far. Pull requests that add missing types, commands, or engines are welcome as long as they keep the guarantees above and follow the rules in [CONTRIBUTING.md](CONTRIBUTING.md).
+Pull requests that add missing types, commands or engines are welcome if they keep the guarantees above and follow [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Versioning
 
-Releases follow semantic versioning (`v0.x.y` before `v1.0.0`). Changes that break generated Odin signatures, outcome types, or `sqlc.yaml` options bump the minor version while `v0.x` and the major version from `v1.0.0` onward. Bug fixes and backwards-compatible additions bump the patch version (or minor from `v1.0.0` onward).
+Releases follow semantic versioning. Before `v1.0.0`, changes that break generated Odin signatures, outcome types or `sqlc.yaml` options bump the minor version, and backwards-compatible additions or bug fixes bump the patch version. From `v1.0.0` onward, breaking changes bump the major version, backwards-compatible additions bump the minor version, and bug fixes bump the patch version.
 
 ## License
 
